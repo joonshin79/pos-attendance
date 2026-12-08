@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+data/
+coverage/
+dist/
+public/file/HohoAttendance-Setup.exe
+windows-installer/server-url.local
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
