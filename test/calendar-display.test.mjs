@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCalendarAttendanceTimes, mergeAttendanceStatuses } from "../lib/calendar-display.ts";
+import { getCalendarAttendanceTimes, mergeAttendanceStatuses, validateCalendarTimeInputs } from "../lib/calendar-display.ts";
+
+test("calendar time inputs reject incomplete or invalid times without treating them as empty", () => {
+  assert.deepEqual(validateCalendarTimeInputs("오전 09:00", ""), { clockIn: "09:00", clockOut: "" });
+  assert.deepEqual(validateCalendarTimeInputs("오전 12:00", "오후 12:30"), { clockIn: "00:00", clockOut: "12:30" });
+  assert.deepEqual(validateCalendarTimeInputs("오후 01:00", "오후 11:59"), { clockIn: "13:00", clockOut: "23:59" });
+  for (const clockIn of ["", "오전 09:mm", "오전 00:00", "오전 09:60"]) {
+    assert.throws(() => validateCalendarTimeInputs(clockIn, ""), /출근 시각/);
+  }
+  for (const clockOut of ["오후 08:mm", "오전 hh:30", "오후 13:00", "오후 08:60"]) {
+    assert.throws(() => validateCalendarTimeInputs("오전 09:00", clockOut), /퇴근 시각/);
+  }
+});
 
 test("calendar time inputs use the selected date and preserve optional overnight checkout", () => {
   assert.deepEqual(getCalendarAttendanceTimes("2026-12-31", "09:00", "18:00", false), {

@@ -1,11 +1,14 @@
 "use client";
 
-import { MaterialInput, MaterialSelect } from "@/components/MaterialFields";
+import { MaterialDatePicker, MaterialSelect, MaterialTimePicker } from "@/components/MaterialFields";
+import { NoticeStack, useNotice } from "@/components/NoticeToast";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Dialog from "@mui/material/Dialog";
+import InputAdornment from "@mui/material/InputAdornment";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import TextField from "@mui/material/TextField";
 
 import {
   addDays,
@@ -14,9 +17,10 @@ import {
   getKstDate,
   getKstDateTime,
   getWeekStart,
+  parseDateOnly,
 } from "@/lib/time";
 import { formatCurrency, formatHours, formatKstClock } from "@/lib/format";
-import { ATTENDANCE_STATUS_LABELS, getCalendarAttendanceTimes, mergeAttendanceStatuses } from "@/lib/calendar-display";
+import { ATTENDANCE_STATUS_LABELS, getCalendarAttendanceTimes, mergeAttendanceStatuses, validateCalendarTimeInputs } from "@/lib/calendar-display";
 import { getWeeklyAttendanceSummary, type RosterResponse } from "@/lib/weekly-attendance";
 import { WeeklyAttendanceSummary } from "@/components/WeeklyAttendanceSummary";
 import {
@@ -178,44 +182,81 @@ async function readJson<T>(response: Response) {
   return data;
 }
 
+function readAttendanceTimes(form: HTMLFormElement) {
+  // MUI publishes only complete values, while form inputs retain incomplete sections.
+  const data = new FormData(form);
+  const clockIn = data.get("clockIn");
+  const clockOut = data.get("clockOut");
+  if (typeof clockIn !== "string" || typeof clockOut !== "string") {
+    throw new Error("근태 시각 입력란을 확인해 주세요.");
+  }
+  return validateCalendarTimeInputs(clockIn, clockOut);
+}
+
+function readFormDate(form: HTMLFormElement, name: string, label: string, value: string) {
+  const date = new FormData(form).get(name);
+  if (typeof date !== "string" || date !== value || date.slice(0, 4) === "0000" || !parseDateOnly(date)) {
+    throw new Error(`${label}을 올바르게 입력해 주세요.`);
+  }
+  return date;
+}
+
 function MonthPicker({
-  draft,
+  month,
   years,
   onChange,
-  onSubmit,
+  label,
 }: {
-  draft: string;
+  month: string;
   years: string[];
   onChange: (month: string) => void;
-  onSubmit: () => void;
+  label: string;
 }) {
   return (
-    <form className="month-picker" onSubmit={(event) => {
-      event.preventDefault();
-      onSubmit();
-    }}>
-      <span className="month-picker-label">조회 월</span>
-      <div className="month-picker-control">
-        <MaterialSelect
-          aria-label="조회 연도"
-          onChange={(event) => onChange(`${event.target.value}-${draft.slice(5)}`)}
-          value={draft.slice(0, 4)}
-        >
-          {years.map((year) => <MenuItem key={year} value={year}>{year}년</MenuItem>)}
-        </MaterialSelect>
-        <MaterialSelect
-          aria-label="조회 월"
-          onChange={(event) => onChange(`${draft.slice(0, 4)}-${event.target.value}`)}
-          value={draft.slice(5)}
-        >
-          {Array.from({ length: 12 }, (_, index) => {
-            const value = String(index + 1).padStart(2, "0");
-            return <MenuItem key={value} value={value}>{index + 1}월</MenuItem>;
-          })}
-        </MaterialSelect>
-        <Button className="button button-primary" type="submit">조회</Button>
-      </div>
-    </form>
+    <div className="calendar-month-controls" role="group" aria-label={`${label} 월 이동`}>
+      <Button
+        aria-label="이전 달"
+        className="icon-button calendar-month-arrow"
+        disabled={month === "0001-01"}
+        onClick={() => onChange(addMonths(month, -1))}
+        type="button"
+      >
+        <ChevronLeft size={22} />
+      </Button>
+      <MaterialSelect
+        aria-label={`${label} 연도`}
+        onChange={(event) => onChange(`${event.target.value}-${month.slice(5)}`)}
+        value={month.slice(0, 4)}
+      >
+        {[...new Set([
+          ...years,
+          ...Array.from({ length: 11 }, (_, index) => Number(month.slice(0, 4)) + index - 5)
+            .filter((year) => year >= 1 && year <= 9998)
+            .map((year) => String(year).padStart(4, "0")),
+        ])].sort().map((year) => (
+          <MenuItem key={year} value={year}>{year}년</MenuItem>
+        ))}
+      </MaterialSelect>
+      <MaterialSelect
+        aria-label={`${label} 월`}
+        onChange={(event) => onChange(`${month.slice(0, 4)}-${event.target.value}`)}
+        value={month.slice(5)}
+      >
+        {Array.from({ length: 12 }, (_, index) => {
+          const value = String(index + 1).padStart(2, "0");
+          return <MenuItem key={value} value={value}>{index + 1}월</MenuItem>;
+        })}
+      </MaterialSelect>
+      <Button
+        aria-label="다음 달"
+        className="icon-button calendar-month-arrow"
+        disabled={month === "9998-12"}
+        onClick={() => onChange(addMonths(month, 1))}
+        type="button"
+      >
+        <ChevronRight size={22} />
+      </Button>
+    </div>
   );
 }
 
@@ -223,15 +264,14 @@ export function AdminDashboard() {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("employees");
   const [month, setMonth] = useState(getKstDate().slice(0, 7));
-  const [monthDraft, setMonthDraft] = useState(getKstDate().slice(0, 7));
   const [availableYears, setAvailableYears] = useState<string[]>([]);
   const [today, setToday] = useState(getKstDate());
   const [includeInProgress, setIncludeInProgress] = useState(true);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
-  const [overviewError, setOverviewError] = useState("");
-  const [message, setMessage] = useState("");
-  const [formError, setFormError] = useState("");
+  const [overviewError, setOverviewError] = useNotice();
+  const [message, setMessage] = useNotice();
+  const [formError, setFormError] = useNotice();
   const [saving, setSaving] = useState(false);
   const [attendanceEdit, setAttendanceEdit] =
     useState<AttendanceEditDraft | null>(null);
@@ -261,6 +301,11 @@ export function AdminDashboard() {
   });
   const overviewRequestId = useRef(0);
   const rosterRequestId = useRef(0);
+  const notices = [
+    { ...message, kind: "success" as const },
+    { ...formError, kind: "error" as const },
+    { ...overviewError, kind: "error" as const },
+  ];
 
   const loadOverview = useCallback(async () => {
     const requestId = ++overviewRequestId.current;
@@ -284,7 +329,7 @@ export function AdminDashboard() {
     } finally {
       if (requestId === overviewRequestId.current) setOverviewLoading(false);
     }
-  }, [includeInProgress, month]);
+  }, [includeInProgress, month, setOverviewError]);
 
   const loadRoster = useCallback(async (showLoading = true) => {
     const requestId = ++rosterRequestId.current;
@@ -305,7 +350,7 @@ export function AdminDashboard() {
     } finally {
       if (requestId === rosterRequestId.current) setScheduleLoading(false);
     }
-  }, [weekStart]);
+  }, [weekStart, setFormError]);
 
   useEffect(() => {
     // Fetch completion updates state asynchronously; the lint rule cannot follow this callback.
@@ -431,12 +476,13 @@ export function AdminDashboard() {
     setSaving(true);
     clearNotice();
     try {
+      const effectiveFrom = readFormDate(event.currentTarget, "effectiveFrom", "적용 기준일", minimumDate);
       const response = await fetch("/api/admin/minimum-wages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: Number(minimumAmount),
-          effectiveFrom: minimumDate,
+          effectiveFrom,
         }),
       });
       await readJson(response);
@@ -450,12 +496,14 @@ export function AdminDashboard() {
     }
   }
 
-  async function saveAttendanceStatus(edit: AttendanceStatusEdit) {
+  async function saveAttendanceStatus(edit: AttendanceStatusEdit, form?: HTMLFormElement) {
     if (saving) return;
     setSaving(true);
     clearNotice();
     try {
       if (edit.originalStatus === "absent" && edit.status !== "absent" && edit.status !== "none") {
+        if (!form) throw new Error("근태 시각 입력란을 확인해 주세요.");
+        const times = readAttendanceTimes(form);
         const response = await fetch("/api/admin/attendance", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -465,8 +513,8 @@ export function AdminDashboard() {
             status: edit.status,
             ...getCalendarAttendanceTimes(
               edit.workDate,
-              edit.clockIn,
-              edit.clockOut,
+              times.clockIn,
+              times.clockOut,
               edit.clockOutNextDay,
             ),
             expectedAbsentStatusId: edit.id,
@@ -507,6 +555,7 @@ export function AdminDashboard() {
     setSaving(true);
     clearNotice();
     try {
+      const advanceDate = readFormDate(event.currentTarget, "advanceDate", "지급일", advanceDraft.advanceDate);
       const employeeId =
         advanceDraft.employeeId ||
         employees.find((employee) => employee.active === 1)?.id ||
@@ -516,6 +565,7 @@ export function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...advanceDraft,
+          advanceDate,
           employeeId,
           amount: Number(advanceDraft.amount),
         }),
@@ -551,7 +601,6 @@ export function AdminDashboard() {
   }
 
   function showMonth(nextMonth: string) {
-    setMonthDraft(nextMonth);
     setOverviewLoading(true);
     if (nextMonth === month) {
       void loadOverview();
@@ -560,10 +609,6 @@ export function AdminDashboard() {
       setOverview(null);
       setMonth(nextMonth);
     }
-  }
-
-  function searchMonth() {
-    showMonth(monthDraft);
   }
 
   function beginAttendanceEdit(record: AttendanceRecord) {
@@ -614,6 +659,7 @@ export function AdminDashboard() {
     setSaving(true);
     clearNotice();
     try {
+      const times = readAttendanceTimes(event.currentTarget);
       const response = await fetch("/api/admin/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -623,8 +669,8 @@ export function AdminDashboard() {
           status: "present",
           ...getCalendarAttendanceTimes(
             newAttendance.workDate,
-            newAttendance.clockIn,
-            newAttendance.clockOut,
+            times.clockIn,
+            times.clockOut,
             newAttendance.clockOutNextDay,
           ),
         }),
@@ -646,15 +692,16 @@ export function AdminDashboard() {
     setAttendanceSaving(true);
     clearNotice();
     try {
+      const times = readAttendanceTimes(event.currentTarget);
       const response = await fetch(
         `/api/admin/attendance/${encodeURIComponent(attendanceEdit.id)}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            clockIn: `${attendanceEdit.workDate}T${attendanceEdit.clockIn}`,
-            clockOut: attendanceEdit.clockOut
-              ? `${attendanceEdit.clockOutDate}T${attendanceEdit.clockOut}`
+            clockIn: `${attendanceEdit.workDate}T${times.clockIn}`,
+            clockOut: times.clockOut
+              ? `${attendanceEdit.clockOutDate}T${times.clockOut}`
               : null,
           }),
         },
@@ -803,9 +850,7 @@ export function AdminDashboard() {
             <span className="timezone-badge">한국 표준시 · KST</span>
           </div>
 
-          {message && <div className="notice notice-success" role="status">{message}</div>}
-          {formError && <div className="notice notice-error" role="alert">{formError}</div>}
-          {overviewError && <div className="notice notice-error" role="alert">{overviewError}</div>}
+          {!attendanceEdit && !attendanceStatusEdit && !newAttendance && <NoticeStack notices={notices} />}
 
           {tab === "employees" && (
             <div className="admin-section-grid">
@@ -817,129 +862,118 @@ export function AdminDashboard() {
                   </div>
                 </div>
                 <form className="admin-form" onSubmit={saveEmployee}>
-                  <label>
-                    이름
-                    <MaterialInput
-                      maxLength={60}
-                      onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                      placeholder="직원 이름"
-                      required
-                      value={draft.name}
-                    />
-                  </label>
-                  <label>
-                    고용 형태
-                    <MaterialSelect
-                      aria-label="고용 형태"
-                      onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          employmentType:
-                            event.target.value as EmployeeDraft["employmentType"],
-                        })
-                      }
-                      value={draft.employmentType}
-                    >
-                      <MenuItem value="hourly">시급제</MenuItem>
-                      <MenuItem value="regular">정규직 (월급제)</MenuItem>
-                    </MaterialSelect>
-                  </label>
+                  <TextField
+                    fullWidth
+                    label="이름"
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    required
+                    slotProps={{ htmlInput: { maxLength: 60 } }}
+                    value={draft.name}
+                  />
+                  <TextField
+                    fullWidth
+                    label="고용 형태"
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        employmentType:
+                          event.target.value as EmployeeDraft["employmentType"],
+                      })
+                    }
+                    select
+                    value={draft.employmentType}
+                  >
+                    <MenuItem value="hourly">시급제</MenuItem>
+                    <MenuItem value="regular">정규직 (월급제)</MenuItem>
+                  </TextField>
                   {draft.employmentType === "regular" ? (
                     <>
-                      <label>
-                        월급 (포괄임금, 원)
-                        <MaterialInput
-                          min="1"
-                          onChange={(event) =>
-                            setDraft({ ...draft, monthlySalary: event.target.value })
-                          }
-                          required
-                          step="1"
-                          type="number"
-                          value={draft.monthlySalary}
-                        />
-                      </label>
+                      <TextField
+                        fullWidth
+                        label="월급 (포괄임금)"
+                        onChange={(event) =>
+                          setDraft({ ...draft, monthlySalary: event.target.value })
+                        }
+                        required
+                        slotProps={{
+                          htmlInput: { min: 1, step: 1, inputMode: "numeric" },
+                          input: { endAdornment: <InputAdornment position="end">원</InputAdornment> },
+                        }}
+                        type="number"
+                        value={draft.monthlySalary}
+                      />
                       <p className="form-hint">
                         입력한 월급을 월 급여로 적용하며 주휴수당을 별도로 더하지 않습니다.
                       </p>
                     </>
                   ) : (
                     <>
-                      <label>
-                        시급 유형
-                        <MaterialSelect
-                          aria-label="시급 유형"
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              wageMode: event.target.value as EmployeeDraft["wageMode"],
-                              hourlyWage:
-                                event.target.value === "minimum"
-                                  ? ""
-                                  : draft.hourlyWage,
-                            })
-                          }
-                          value={draft.wageMode}
-                        >
-                          <MenuItem value="minimum">최저시급 연동</MenuItem>
-                          <MenuItem value="fixed">고정 시급</MenuItem>
-                        </MaterialSelect>
-                      </label>
+                      <TextField
+                        fullWidth
+                        label="시급 유형"
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            wageMode: event.target.value as EmployeeDraft["wageMode"],
+                            hourlyWage:
+                              event.target.value === "minimum"
+                                ? ""
+                                : draft.hourlyWage,
+                          })
+                        }
+                        select
+                        value={draft.wageMode}
+                      >
+                        <MenuItem value="minimum">최저시급 연동</MenuItem>
+                        <MenuItem value="fixed">고정 시급</MenuItem>
+                      </TextField>
                       {draft.wageMode === "fixed" && (
-                        <label>
-                          계약 시급 (원)
-                          <MaterialInput
-                            min="1"
-                            onChange={(event) =>
-                              setDraft({ ...draft, hourlyWage: event.target.value })
-                            }
-                            required
-                            step="1"
-                            type="number"
-                            value={draft.hourlyWage}
-                          />
-                        </label>
+                        <TextField
+                          fullWidth
+                          label="계약 시급"
+                          onChange={(event) =>
+                            setDraft({ ...draft, hourlyWage: event.target.value })
+                          }
+                          required
+                          slotProps={{
+                            htmlInput: { min: 1, step: 1, inputMode: "numeric" },
+                            input: { endAdornment: <InputAdornment position="end">원</InputAdornment> },
+                          }}
+                          type="number"
+                          value={draft.hourlyWage}
+                        />
                       )}
                     </>
                   )}
                   <div className="form-two-columns">
-                    <label>
-                      주 소정근로시간
-                      <span className="input-suffix">
-                        <MaterialInput
-                          max="80"
-                          min="0"
-                          onChange={(event) =>
-                            setDraft({ ...draft, weeklyHours: event.target.value })
-                          }
-                          required
-                          step="0.25"
-                          type="number"
-                          value={draft.weeklyHours}
-                        />
-                        시간
-                      </span>
-                    </label>
-                    <label>
-                      일 휴게시간
-                      <span className="input-suffix">
-                        <MaterialInput
-                          max="600"
-                          min="0"
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              dailyBreakMinutes: event.target.value,
-                            })
-                          }
-                          required
-                          step="1"
-                          type="number"
-                          value={draft.dailyBreakMinutes}
-                        />
-                        분
-                      </span>
-                    </label>
+                    <TextField
+                      fullWidth
+                      label="주 소정근로시간"
+                      onChange={(event) =>
+                        setDraft({ ...draft, weeklyHours: event.target.value })
+                      }
+                      required
+                      slotProps={{
+                        htmlInput: { max: 80, min: 0, step: 0.25, inputMode: "decimal" },
+                        input: { endAdornment: <InputAdornment position="end">시간</InputAdornment> },
+                      }}
+                      type="number"
+                      value={draft.weeklyHours}
+                    />
+                    <TextField
+                      fullWidth
+                      label="일 휴게시간"
+                      onChange={(event) =>
+                        setDraft({ ...draft, dailyBreakMinutes: event.target.value })
+                      }
+                      required
+                      slotProps={{
+                        htmlInput: { max: 600, min: 0, step: 1, inputMode: "numeric" },
+                        input: { endAdornment: <InputAdornment position="end">분</InputAdornment> },
+                      }}
+                      type="number"
+                      value={draft.dailyBreakMinutes}
+                    />
                   </div>
                   <p className="form-hint">
                     휴게시간은 출퇴근 총 시간에서 근무일별로 한 번 차감합니다.
@@ -1094,10 +1128,10 @@ export function AdminDashboard() {
                     </p>
                   </div>
                   <MonthPicker
-                    draft={monthDraft}
-                    onChange={setMonthDraft}
-                    onSubmit={searchMonth}
-                    years={[...new Set([...availableYears, monthDraft.slice(0, 4)])].sort()}
+                    label="급여"
+                    month={month}
+                    onChange={showMonth}
+                    years={availableYears}
                   />
                 </div>
                 <label className="toggle-row">
@@ -1219,50 +1253,7 @@ export function AdminDashboard() {
                       출퇴근 또는 상태를 눌러 수정할 수 있습니다.<br />
                     </p>
                   </div>
-                  <div className="calendar-month-controls" role="group" aria-label="달력 월 이동">
-                    <Button
-                      aria-label="이전 달"
-                      className="icon-button calendar-month-arrow"
-                      disabled={month === "0001-01"}
-                      onClick={() => showMonth(addMonths(month, -1))}
-                      type="button"
-                    >
-                      <ChevronLeft size={22} />
-                    </Button>
-                    <MaterialSelect
-                      aria-label="달력 연도"
-                      onChange={(event) => showMonth(`${event.target.value}-${month.slice(5)}`)}
-                      value={month.slice(0, 4)}
-                    >
-                      {[...new Set([
-                        ...availableYears,
-                        ...Array.from({ length: 11 }, (_, index) => Number(month.slice(0, 4)) + index - 5)
-                          .filter((year) => year >= 1 && year <= 9998)
-                          .map((year) => String(year).padStart(4, "0")),
-                      ])].sort().map((year) => (
-                        <MenuItem key={year} value={year}>{year}년</MenuItem>
-                      ))}
-                    </MaterialSelect>
-                    <MaterialSelect
-                      aria-label="달력 월"
-                      onChange={(event) => showMonth(`${month.slice(0, 4)}-${event.target.value}`)}
-                      value={month.slice(5)}
-                    >
-                      {Array.from({ length: 12 }, (_, index) => {
-                        const value = String(index + 1).padStart(2, "0");
-                        return <MenuItem key={value} value={value}>{index + 1}월</MenuItem>;
-                      })}
-                    </MaterialSelect>
-                    <Button
-                      aria-label="다음 달"
-                      className="icon-button calendar-month-arrow"
-                      disabled={month === "9998-12"}
-                      onClick={() => showMonth(addMonths(month, 1))}
-                      type="button"
-                    >
-                      <ChevronRight size={22} />
-                    </Button>
-                  </div>
+                  <MonthPicker label="달력" month={month} onChange={showMonth} years={availableYears} />
                 </div>
                 <div className="calendar-grid calendar-weekdays">
                   {["일", "월", "화", "수", "목", "금", "토"].map((day) => (
@@ -1344,63 +1335,58 @@ export function AdminDashboard() {
                 </div>
               </div>
               <form className="advance-form" onSubmit={saveSalaryAdvance}>
-                <label>
-                  직원
-                  <MaterialSelect
-                    aria-label="직원"
-                    onChange={(event) =>
-                      setAdvanceDraft({ ...advanceDraft, employeeId: event.target.value })
-                    }
-                    required
-                    value={
-                      advanceDraft.employeeId ||
-                      employees.find((employee) => employee.active === 1)?.id ||
-                      ""
-                    }
-                  >
-                    {employees
-                      .filter((employee) => employee.active === 1)
-                      .map((employee) => (
-                        <MenuItem key={employee.id} value={employee.id}>
-                          {employee.name}
-                        </MenuItem>
-                      ))}
-                  </MaterialSelect>
-                </label>
-                <label>
-                  지급일
-                  <MaterialInput
-                    onChange={(event) =>
-                      setAdvanceDraft({ ...advanceDraft, advanceDate: event.target.value })
-                    }
-                    required
-                    type="date"
-                    value={advanceDraft.advanceDate}
-                  />
-                </label>
-                <label>
-                  금액 (원)
-                  <MaterialInput
-                    min="1"
-                    onChange={(event) =>
-                      setAdvanceDraft({ ...advanceDraft, amount: event.target.value })
-                    }
-                    required
-                    step="1"
-                    type="number"
-                    value={advanceDraft.amount}
-                  />
-                </label>
-                <label>
-                  메모
-                  <MaterialInput
-                    maxLength={200}
-                    onChange={(event) =>
-                      setAdvanceDraft({ ...advanceDraft, note: event.target.value })
-                    }
-                    value={advanceDraft.note}
-                  />
-                </label>
+                <TextField
+                  fullWidth
+                  label="직원"
+                  onChange={(event) =>
+                    setAdvanceDraft({ ...advanceDraft, employeeId: event.target.value })
+                  }
+                  required
+                  select
+                  value={
+                    advanceDraft.employeeId ||
+                    employees.find((employee) => employee.active === 1)?.id ||
+                    ""
+                  }
+                >
+                  <MenuItem value="" disabled>직원 선택</MenuItem>
+                  {employees
+                    .filter((employee) => employee.active === 1)
+                    .map((employee) => (
+                      <MenuItem key={employee.id} value={employee.id}>
+                        {employee.name}
+                      </MenuItem>
+                    ))}
+                </TextField>
+                <MaterialDatePicker
+                  label="지급일"
+                  name="advanceDate"
+                  onChange={(advanceDate) => setAdvanceDraft({ ...advanceDraft, advanceDate })}
+                  value={advanceDraft.advanceDate}
+                />
+                <TextField
+                  fullWidth
+                  label="금액"
+                  onChange={(event) =>
+                    setAdvanceDraft({ ...advanceDraft, amount: event.target.value })
+                  }
+                  required
+                  slotProps={{
+                    htmlInput: { min: 1, step: 1, inputMode: "numeric" },
+                    input: { endAdornment: <InputAdornment position="end">원</InputAdornment> },
+                  }}
+                  type="number"
+                  value={advanceDraft.amount}
+                />
+                <TextField
+                  fullWidth
+                  label="메모"
+                  onChange={(event) =>
+                    setAdvanceDraft({ ...advanceDraft, note: event.target.value })
+                  }
+                  slotProps={{ htmlInput: { maxLength: 200 } }}
+                  value={advanceDraft.note}
+                />
                 <Button
                   className="button button-primary"
                   disabled={saving || employees.every((employee) => employee.active !== 1)}
@@ -1471,26 +1457,24 @@ export function AdminDashboard() {
                 </div>
               </div>
               <form className="wage-form" onSubmit={saveMinimumWage}>
-                <label>
-                  최저시급 (원)
-                  <MaterialInput
-                    min="1"
-                    onChange={(event) => setMinimumAmount(event.target.value)}
-                    required
-                    step="1"
-                    type="number"
-                    value={minimumAmount}
-                  />
-                </label>
-                <label>
-                  적용 기준일
-                  <MaterialInput
-                    onChange={(event) => setMinimumDate(event.target.value)}
-                    required
-                    type="date"
-                    value={minimumDate}
-                  />
-                </label>
+                <TextField
+                  fullWidth
+                  label="최저시급"
+                  onChange={(event) => setMinimumAmount(event.target.value)}
+                  required
+                  slotProps={{
+                    htmlInput: { min: 1, step: 1, inputMode: "numeric" },
+                    input: { endAdornment: <InputAdornment position="end">원</InputAdornment> },
+                  }}
+                  type="number"
+                  value={minimumAmount}
+                />
+                <MaterialDatePicker
+                  label="적용 기준일"
+                  name="effectiveFrom"
+                  onChange={setMinimumDate}
+                  value={minimumDate}
+                />
                 <Button className="button button-primary" disabled={saving} type="submit">
                   {saving ? "저장 중…" : "기준 저장"}
                 </Button>
@@ -1538,29 +1522,18 @@ export function AdminDashboard() {
             <h2 id="attendance-edit-title">{attendanceEdit.employeeName} 근태 수정</h2>
             <p>{attendanceEdit.workDate} · 한국 표준시</p>
             <div className="attendance-edit-fields">
-              <label>
-                출근 시각
-                <MaterialInput
-                  onChange={(event) =>
-                    setAttendanceEdit({ ...attendanceEdit, clockIn: event.target.value })
-                  }
-                  required
-                  step="60"
-                  type="time"
-                  value={attendanceEdit.clockIn}
-                />
-              </label>
-              <label>
-                퇴근 시각
-                <MaterialInput
-                  onChange={(event) =>
-                    setAttendanceEdit({ ...attendanceEdit, clockOut: event.target.value })
-                  }
-                  step="60"
-                  type="time"
-                  value={attendanceEdit.clockOut}
-                />
-              </label>
+              <MaterialTimePicker
+                label="출근 시각"
+                name="clockIn"
+                onChange={(clockIn) => setAttendanceEdit({ ...attendanceEdit, clockIn })}
+                value={attendanceEdit.clockIn}
+              />
+              <MaterialTimePicker
+                label="퇴근 시각"
+                name="clockOut"
+                onChange={(clockOut) => setAttendanceEdit({ ...attendanceEdit, clockOut })}
+                value={attendanceEdit.clockOut}
+              />
               {attendanceEdit.clockOut && (
                 attendanceEdit.clockOutDate !== attendanceEdit.workDate &&
                 attendanceEdit.clockOutDate !== addDays(attendanceEdit.workDate, 1)
@@ -1584,7 +1557,7 @@ export function AdminDashboard() {
               )}
             </div>
             <p className="form-hint">퇴근 시각을 비우면 근무 중 기록으로 저장합니다.</p>
-            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <NoticeStack notices={notices} />
             <div className="modal-actions attendance-modal-actions">
               <Button
                 className="button button-danger modal-button"
@@ -1617,7 +1590,7 @@ export function AdminDashboard() {
             className="punch-modal attendance-edit-modal"
             onSubmit={(event) => {
               event.preventDefault();
-              void saveAttendanceStatus(attendanceStatusEdit);
+              void saveAttendanceStatus(attendanceStatusEdit, event.currentTarget);
             }}
           >
             <Button
@@ -1659,35 +1632,18 @@ export function AdminDashboard() {
                 attendanceStatusEdit.status !== "absent" &&
                 attendanceStatusEdit.status !== "none" && (
                   <>
-                    <label>
-                      출근 시각
-                      <MaterialInput
-                        onChange={(event) =>
-                          setAttendanceStatusEdit({
-                            ...attendanceStatusEdit,
-                            clockIn: event.target.value,
-                          })
-                        }
-                        required
-                        step="60"
-                        type="time"
-                        value={attendanceStatusEdit.clockIn}
-                      />
-                    </label>
-                    <label>
-                      퇴근 시각
-                      <MaterialInput
-                        onChange={(event) =>
-                          setAttendanceStatusEdit({
-                            ...attendanceStatusEdit,
-                            clockOut: event.target.value,
-                          })
-                        }
-                        step="60"
-                        type="time"
-                        value={attendanceStatusEdit.clockOut}
-                      />
-                    </label>
+                    <MaterialTimePicker
+                      label="출근 시각"
+                      name="clockIn"
+                      onChange={(clockIn) => setAttendanceStatusEdit({ ...attendanceStatusEdit, clockIn })}
+                      value={attendanceStatusEdit.clockIn}
+                    />
+                    <MaterialTimePicker
+                      label="퇴근 시각"
+                      name="clockOut"
+                      onChange={(clockOut) => setAttendanceStatusEdit({ ...attendanceStatusEdit, clockOut })}
+                      value={attendanceStatusEdit.clockOut}
+                    />
                     {attendanceStatusEdit.clockOut && (
                       <label className="attendance-next-day">
                         <Checkbox
@@ -1706,7 +1662,7 @@ export function AdminDashboard() {
                   </>
                 )}
             </div>
-            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <NoticeStack notices={notices} />
             <div className="modal-actions attendance-modal-actions">
               <Button
                 className="button button-danger modal-button"
@@ -1770,29 +1726,18 @@ export function AdminDashboard() {
                   ))}
                 </MaterialSelect>
               </label>
-              <label>
-                출근 시각
-                <MaterialInput
-                  onChange={(event) =>
-                    setNewAttendance({ ...newAttendance, clockIn: event.target.value })
-                  }
-                  required
-                  step="60"
-                  type="time"
-                  value={newAttendance.clockIn}
-                />
-              </label>
-              <label>
-                퇴근 시각
-                <MaterialInput
-                  onChange={(event) =>
-                    setNewAttendance({ ...newAttendance, clockOut: event.target.value })
-                  }
-                  step="60"
-                  type="time"
-                  value={newAttendance.clockOut}
-                />
-              </label>
+              <MaterialTimePicker
+                label="출근 시각"
+                name="clockIn"
+                onChange={(clockIn) => setNewAttendance({ ...newAttendance, clockIn })}
+                value={newAttendance.clockIn}
+              />
+              <MaterialTimePicker
+                label="퇴근 시각"
+                name="clockOut"
+                onChange={(clockOut) => setNewAttendance({ ...newAttendance, clockOut })}
+                value={newAttendance.clockOut}
+              />
               {newAttendance.clockOut && (
                 <label className="attendance-next-day">
                   <Checkbox
@@ -1806,7 +1751,7 @@ export function AdminDashboard() {
               )}
               <p className="form-hint">선택한 날짜에 기록합니다. 퇴근 시각을 비우면 근무 중으로 기록합니다.</p>
             </div>
-            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <NoticeStack notices={notices} />
             <div className="modal-actions">
               <Button
                 className="button button-primary modal-button"

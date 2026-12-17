@@ -7,6 +7,24 @@ export const ATTENDANCE_STATUS_LABELS = {
   late_early: "지각 · 조퇴",
 } as const;
 
+export function validateCalendarTimeInputs(clockIn: string, clockOut: string) {
+  function to24Hour(value: string) {
+    const match = /^(오전|오후) (0[1-9]|1[0-2]):([0-5]\d)$/.exec(value);
+    if (!match) return null;
+    const hour = Number(match[2]) % 12 + (match[1] === "오후" ? 12 : 0);
+    return `${String(hour).padStart(2, "0")}:${match[3]}`;
+  }
+  const parsedClockIn = to24Hour(clockIn);
+  if (!parsedClockIn) {
+    throw new Error("출근 시각을 시와 분까지 올바르게 입력해 주세요.");
+  }
+  const parsedClockOut = clockOut ? to24Hour(clockOut) : "";
+  if (parsedClockOut === null) {
+    throw new Error("퇴근 시각을 비우거나 시와 분까지 올바르게 입력해 주세요.");
+  }
+  return { clockIn: parsedClockIn, clockOut: parsedClockOut };
+}
+
 export function getCalendarAttendanceTimes(
   workDate: string,
   clockIn: string,

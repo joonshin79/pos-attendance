@@ -5,13 +5,14 @@ import Link from "next/link";
 import { KeyRound } from "lucide-react";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import { MaterialInput } from "@/components/MaterialFields";
+import { NoticeStack, useNotice } from "@/components/NoticeToast";
 
 export function AdminGate() {
   const [unlocked, setUnlocked] = useState(false);
   const [ready, setReady] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
 
   useEffect(() => {
     let active = true;
@@ -43,7 +44,7 @@ export function AdminGate() {
       active = false;
       window.removeEventListener("pagehide", clearSessionOnLeave);
     };
-  }, []);
+  }, [setError]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,7 +97,7 @@ export function AdminGate() {
               value={password}
             />
           </label>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          <NoticeStack notices={[{ ...error, kind: "error" }]} />
           <button className="button button-primary auth-submit" disabled={busy || !ready}>
             {!ready ? "준비 중…" : busy ? "확인 중…" : "관리자 페이지 열기"}
           </button>

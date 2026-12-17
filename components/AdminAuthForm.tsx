@@ -1,6 +1,7 @@
 "use client";
 
 import { MaterialInput } from "@/components/MaterialFields";
+import { NoticeStack, useNotice } from "@/components/NoticeToast";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Paper from "@mui/material/Paper";
@@ -16,7 +17,7 @@ export function AdminAuthForm({ mode }: { mode: "setup" | "login" }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [remember, setRemember] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [saving, setSaving] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -97,7 +98,7 @@ export function AdminAuthForm({ mode }: { mode: "setup" | "login" }) {
               이 기기에서 자동 로그인
             </label>
           )}
-          {error && <p className="form-error" role="alert">{error}</p>}
+          <NoticeStack notices={[{ ...error, kind: "error" }]} />
           <Button className="button button-primary auth-submit" disabled={saving} type="submit">
             {saving ? "확인 중..." : isSetup ? "비밀번호 저장" : "대시보드 열기"}
           </Button>

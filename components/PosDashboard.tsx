@@ -3,6 +3,7 @@
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import Paper from "@mui/material/Paper";
+import { NoticeStack, useNotice } from "@/components/NoticeToast";
 
 import { Clock3, LogIn, LogOut, Settings2, X } from "lucide-react";
 import Link from "next/link";
@@ -49,9 +50,13 @@ export function PosDashboard() {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useNotice();
+  const [message, setMessage] = useNotice();
   const [sessionExpired, setSessionExpired] = useState(false);
+  const notices = [
+    { ...message, kind: "success" as const },
+    { ...error, kind: "error" as const },
+  ];
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/pos/employees", { cache: "no-store" });
@@ -85,7 +90,7 @@ export function PosDashboard() {
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, setError]);
 
   async function submitPunch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -170,7 +175,7 @@ export function PosDashboard() {
           </div>
         </div>
 
-        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {!selected && <NoticeStack notices={notices} />}
         {sessionExpired && (
           <Button className="button button-primary" onClick={() => {
             router.replace("/");
@@ -179,11 +184,9 @@ export function PosDashboard() {
             다시 로그인
           </Button>
         )}
-        {message && <div className="notice notice-success" role="status">{message}</div>}
-
         {loading ? (
           <div className="empty-panel">직원 목록을 불러오는 중입니다…</div>
-        ) : employees.length === 0 && !error ? (
+        ) : employees.length === 0 && !error.text ? (
           <div className="empty-panel">
             <strong>등록된 직원이 없습니다.</strong>
             <span>관리자 화면에서 직원을 먼저 등록해 주세요.</span>
@@ -271,7 +274,7 @@ export function PosDashboard() {
             <p className="eyebrow">PUNCH CONFIRMATION</p>
             <h2 id="punch-title">{selected.employee.name}님 {selected.action === "clock_in" ? "출근" : "퇴근"}</h2>
             <p>이 출퇴근 기록을 저장할까요?</p>
-            {error && <p className="form-error" role="alert">{error}</p>}
+            <NoticeStack notices={notices} />
             <div className="modal-actions">
               <Button
                 className={`button modal-button ${selected.action === "clock_in" ? "button-primary" : "button-danger"}`}
