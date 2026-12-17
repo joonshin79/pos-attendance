@@ -71,7 +71,11 @@ export function createCalendarAttendance(
       if (existing?.id !== input.expectedAbsentStatusId || existing.status !== "absent") {
         throw new AttendanceCreateError("결근 상태가 변경되었습니다. 새로고침해 주세요.", 409);
       }
-    } else if (existing && (existing.status === "absent" || existing.status !== input.status)) {
+    } else if (
+      existing &&
+      (existing.status === "absent" ||
+        (input.status !== "present" && existing.status !== input.status))
+    ) {
       throw new AttendanceCreateError(
         "이미 등록된 근태 상태가 있습니다. 기존 상태를 수정해 주세요.",
         409,
@@ -136,7 +140,7 @@ export function createCalendarAttendance(
     }
 
     if (input.status === "present") {
-      if (existing) {
+      if (existing?.status === "absent") {
         database.prepare("DELETE FROM attendance_day_statuses WHERE id = ?").run(existing.id);
       }
     } else if (existing) {

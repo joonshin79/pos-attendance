@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getOverviewYears } from "@/lib/overview-years";
 import {
   addDays,
+  getCalendarGridRange,
   getKstDate,
   getMonthRange,
   getWeekStart,
@@ -25,7 +26,10 @@ export async function GET(request: Request) {
     const range = getMonthRange(month);
     const monthStartWeek = getWeekStart(range.firstDay);
     const monthEndWeek = getWeekStart(addDays(range.nextMonth, -1));
-    const recordsEnd = addDays(monthEndWeek, 6);
+    const grid = getCalendarGridRange(month);
+    const recordsStart = grid.start < monthStartWeek ? grid.start : monthStartWeek;
+    const payrollEnd = addDays(monthEndWeek, 7);
+    const recordsEnd = grid.endExclusive > payrollEnd ? grid.endExclusive : payrollEnd;
     const records = db
       .prepare(
         `SELECT records.id, records.employee_id,
@@ -38,8 +42,8 @@ export async function GET(request: Request) {
          ORDER BY records.clock_in`,
       )
       .all(
-        kstMidnightString(addDays(recordsEnd, 1)),
-        kstMidnightString(monthStartWeek),
+        kstMidnightString(recordsEnd),
+        kstMidnightString(recordsStart),
       ) as Array<{
       id: string;
       employee_id: string;
@@ -58,7 +62,7 @@ export async function GET(request: Request) {
            AND statuses.work_date < ?
          ORDER BY statuses.work_date, employees.name COLLATE NOCASE`,
       )
-      .all(monthStartWeek, addDays(recordsEnd, 1)) as Array<{
+      .all(recordsStart, recordsEnd) as Array<{
       id: string;
       employee_id: string;
       employee_name: string;

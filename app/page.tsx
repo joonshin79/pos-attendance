@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
 import { PosDashboard } from "@/components/PosDashboard";
+import { AdminAuthForm } from "@/components/AdminAuthForm";
+import { hasAdminSession } from "@/lib/auth";
 import { isAdminConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
   if (!isAdminConfigured()) redirect("/setup");
-  return <PosDashboard />;
+  return (await hasAdminSession()) ? <PosDashboard /> : <AdminAuthForm mode="login" />;
 }

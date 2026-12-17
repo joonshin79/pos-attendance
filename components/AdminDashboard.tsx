@@ -1,14 +1,22 @@
 "use client";
 
+import { MaterialInput, MaterialSelect } from "@/components/MaterialFields";
+import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
+import Dialog from "@mui/material/Dialog";
+import MenuItem from "@mui/material/MenuItem";
+import Paper from "@mui/material/Paper";
+
 import {
   addDays,
+  addMonths,
+  getCalendarGridRange,
   getKstDate,
   getKstDateTime,
-  getMonthRange,
   getWeekStart,
 } from "@/lib/time";
 import { formatCurrency, formatHours, formatKstClock } from "@/lib/format";
-import { ATTENDANCE_STATUS_LABELS, mergeAttendanceStatuses } from "@/lib/calendar-display";
+import { ATTENDANCE_STATUS_LABELS, getCalendarAttendanceTimes, mergeAttendanceStatuses } from "@/lib/calendar-display";
 import { getWeeklyAttendanceSummary, type RosterResponse } from "@/lib/weekly-attendance";
 import { WeeklyAttendanceSummary } from "@/components/WeeklyAttendanceSummary";
 import {
@@ -47,8 +55,10 @@ type AttendanceRecord = {
 type AttendanceEditDraft = {
   id: string;
   employeeName: string;
+  workDate: string;
   clockIn: string;
   clockOut: string;
+  clockOutDate: string;
 };
 
 type AttendanceStatus = {
@@ -68,14 +78,15 @@ type AttendanceStatusEdit = {
   status: AttendanceStatus["status"] | "none" | "present";
   clockIn: string;
   clockOut: string;
+  clockOutNextDay: boolean;
 };
 
 type NewAttendanceDraft = {
   employeeId: string;
   workDate: string;
-  status: AttendanceStatus["status"] | "present";
   clockIn: string;
   clockOut: string;
+  clockOutNextDay: boolean;
 };
 
 type Payroll = {
@@ -185,24 +196,24 @@ function MonthPicker({
     }}>
       <span className="month-picker-label">조회 월</span>
       <div className="month-picker-control">
-        <select
+        <MaterialSelect
           aria-label="조회 연도"
           onChange={(event) => onChange(`${event.target.value}-${draft.slice(5)}`)}
           value={draft.slice(0, 4)}
         >
-          {years.map((year) => <option key={year} value={year}>{year}년</option>)}
-        </select>
-        <select
+          {years.map((year) => <MenuItem key={year} value={year}>{year}년</MenuItem>)}
+        </MaterialSelect>
+        <MaterialSelect
           aria-label="조회 월"
           onChange={(event) => onChange(`${draft.slice(0, 4)}-${event.target.value}`)}
           value={draft.slice(5)}
         >
           {Array.from({ length: 12 }, (_, index) => {
             const value = String(index + 1).padStart(2, "0");
-            return <option key={value} value={value}>{index + 1}월</option>;
+            return <MenuItem key={value} value={value}>{index + 1}월</MenuItem>;
           })}
-        </select>
-        <button className="button button-primary" type="submit">조회</button>
+        </MaterialSelect>
+        <Button className="button button-primary" type="submit">조회</Button>
       </div>
     </form>
   );
@@ -242,11 +253,6 @@ export function AdminDashboard() {
 
   const [minimumAmount, setMinimumAmount] = useState("");
   const [minimumDate, setMinimumDate] = useState(getKstDate());
-  const [attendanceStatusDraft, setAttendanceStatusDraft] = useState({
-    employeeId: "",
-    workDate: getKstDate(),
-    status: "absent" as "absent" | "late" | "early_leave" | "late_early" | "none",
-  });
   const [advanceDraft, setAdvanceDraft] = useState({
     employeeId: "",
     advanceDate: getKstDate(),
@@ -444,16 +450,12 @@ export function AdminDashboard() {
     }
   }
 
-  async function saveAttendanceStatus(
-    event: FormEvent<HTMLFormElement>,
-    edit?: AttendanceStatusEdit,
-  ) {
-    event.preventDefault();
+  async function saveAttendanceStatus(edit: AttendanceStatusEdit) {
     if (saving) return;
     setSaving(true);
     clearNotice();
     try {
-      if (edit?.originalStatus === "absent" && edit.status !== "absent" && edit.status !== "none") {
+      if (edit.originalStatus === "absent" && edit.status !== "absent" && edit.status !== "none") {
         const response = await fetch("/api/admin/attendance", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -461,8 +463,12 @@ export function AdminDashboard() {
             employeeId: edit.employeeId,
             workDate: edit.workDate,
             status: edit.status,
-            clockIn: edit.clockIn,
-            clockOut: edit.clockOut || null,
+            ...getCalendarAttendanceTimes(
+              edit.workDate,
+              edit.clockIn,
+              edit.clockOut,
+              edit.clockOutNextDay,
+            ),
             expectedAbsentStatusId: edit.id,
           }),
         });
@@ -472,24 +478,19 @@ export function AdminDashboard() {
         await Promise.all([loadOverview(), loadRoster(false)]);
         return;
       }
-      const statusDraft = edit ?? attendanceStatusDraft;
-      const employeeId =
-        statusDraft.employeeId ||
-        employees.find((employee) => employee.active === 1)?.id ||
-        "";
       const response = await fetch("/api/admin/attendance-status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          employeeId,
-          workDate: statusDraft.workDate,
-          status: statusDraft.status,
+          employeeId: edit.employeeId,
+          workDate: edit.workDate,
+          status: edit.status,
         }),
       });
       await readJson(response);
-      if (edit) setAttendanceStatusEdit(null);
+      setAttendanceStatusEdit(null);
       setMessage(
-        statusDraft.status === "none"
+        edit.status === "none"
           ? "근태 상태를 삭제했습니다."
           : "근태 상태를 저장했습니다.",
       );
@@ -549,26 +550,35 @@ export function AdminDashboard() {
     }
   }
 
-  function searchMonth() {
+  function showMonth(nextMonth: string) {
+    setMonthDraft(nextMonth);
     setOverviewLoading(true);
-    if (monthDraft === month) {
+    if (nextMonth === month) {
       void loadOverview();
     } else {
       overviewRequestId.current += 1;
       setOverview(null);
-      setMonth(monthDraft);
+      setMonth(nextMonth);
     }
+  }
+
+  function searchMonth() {
+    showMonth(monthDraft);
   }
 
   function beginAttendanceEdit(record: AttendanceRecord) {
     clearNotice();
+    const clockIn = getKstDateTime(new Date(record.clock_in));
+    const clockOut = record.clock_out
+      ? getKstDateTime(new Date(record.clock_out))
+      : "";
     setAttendanceEdit({
       id: record.id,
       employeeName: record.employee_name,
-      clockIn: getKstDateTime(new Date(record.clock_in)).slice(0, 16),
-      clockOut: record.clock_out
-        ? getKstDateTime(new Date(record.clock_out)).slice(0, 16)
-        : "",
+      workDate: clockIn.slice(0, 10),
+      clockIn: clockIn.slice(11, 16),
+      clockOut: clockOut.slice(11, 16),
+      clockOutDate: clockOut ? clockOut.slice(0, 10) : clockIn.slice(0, 10),
     });
   }
 
@@ -583,6 +593,7 @@ export function AdminDashboard() {
       status: status.status,
       clockIn: "",
       clockOut: "",
+      clockOutNextDay: false,
     });
   }
 
@@ -591,9 +602,9 @@ export function AdminDashboard() {
     setNewAttendance({
       employeeId: employees.find((employee) => employee.active === 1)?.id ?? "",
       workDate: date,
-      status: "present",
       clockIn: "",
       clockOut: "",
+      clockOutNextDay: false,
     });
   }
 
@@ -607,9 +618,15 @@ export function AdminDashboard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...newAttendance,
-          clockIn: newAttendance.status === "absent" ? "" : newAttendance.clockIn,
-          clockOut: newAttendance.status === "absent" ? null : newAttendance.clockOut || null,
+          employeeId: newAttendance.employeeId,
+          workDate: newAttendance.workDate,
+          status: "present",
+          ...getCalendarAttendanceTimes(
+            newAttendance.workDate,
+            newAttendance.clockIn,
+            newAttendance.clockOut,
+            newAttendance.clockOutNextDay,
+          ),
         }),
       });
       await readJson(response);
@@ -635,8 +652,10 @@ export function AdminDashboard() {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            clockIn: attendanceEdit.clockIn,
-            clockOut: attendanceEdit.clockOut || null,
+            clockIn: `${attendanceEdit.workDate}T${attendanceEdit.clockIn}`,
+            clockOut: attendanceEdit.clockOut
+              ? `${attendanceEdit.clockOutDate}T${attendanceEdit.clockOut}`
+              : null,
           }),
         },
       );
@@ -651,20 +670,43 @@ export function AdminDashboard() {
     }
   }
 
+  async function deleteAttendance() {
+    if (!attendanceEdit || attendanceSaving) return;
+    if (!window.confirm("이 출퇴근 기록을 삭제할까요? 근태 상태는 유지됩니다.")) return;
+    setAttendanceSaving(true);
+    clearNotice();
+    try {
+      const response = await fetch(
+        `/api/admin/attendance/${encodeURIComponent(attendanceEdit.id)}`,
+        { method: "DELETE" },
+      );
+      await readJson(response);
+      setAttendanceEdit(null);
+      setMessage("출퇴근 기록을 삭제했습니다.");
+      await Promise.all([loadOverview(), loadRoster(false)]);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "출퇴근 기록을 삭제하지 못했습니다.");
+    } finally {
+      setAttendanceSaving(false);
+    }
+  }
+
   async function logout() {
-    await fetch("/api/admin/logout", { method: "POST" });
-    router.replace("/");
-    router.refresh();
+    try {
+      const response = await fetch("/api/admin/logout", { method: "POST" });
+      if (!response.ok) throw new Error("로그아웃하지 못했습니다.");
+      router.replace("/");
+      router.refresh();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "로그아웃하지 못했습니다.");
+    }
   }
 
   const calendarDays = useMemo(() => {
     if (!overview) return [];
-    const range = getMonthRange(month);
-    const lastDate = addDays(range.nextMonth, -1);
-    const firstWeek = getWeekStart(range.firstDay);
-    const lastWeekEnd = addDays(getWeekStart(lastDate), 6);
+    const { start, endExclusive } = getCalendarGridRange(month);
     const cells: string[] = [];
-    for (let date = firstWeek; date <= lastWeekEnd; date = addDays(date, 1)) {
+    for (let date = start; date < endExclusive; date = addDays(date, 1)) {
       cells.push(date);
     }
     const recordsByDate = new Map<string, AttendanceRecord[]>();
@@ -711,17 +753,17 @@ export function AdminDashboard() {
           </div>
         </div>
         <div className="admin-header-actions">
-          <button
+          <Button
             className="button button-secondary header-pos-link"
-            onClick={() => void logout()}
+            onClick={() => router.push("/")}
             type="button"
           >
             메인 대시보드
-          </button>
-          <button className="icon-button logout-button" onClick={logout} title="로그아웃" type="button">
+          </Button>
+          <Button className="icon-button logout-button" onClick={logout} title="로그아웃" type="button">
             <LogOut size={19} />
             <span>로그아웃</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -731,7 +773,7 @@ export function AdminDashboard() {
           <h1>관리자</h1>
           <nav aria-label="관리 메뉴" className="admin-nav">
             {TABS.map(({ id, label, icon: Icon }) => (
-              <button
+              <Button
                 aria-current={tab === id ? "page" : undefined}
                 className={`admin-nav-item ${tab === id ? "active" : ""}`}
                 key={id}
@@ -743,7 +785,7 @@ export function AdminDashboard() {
               >
                 <Icon size={20} />
                 {label}
-              </button>
+              </Button>
             ))}
           </nav>
           <div className="sidebar-current-wage">
@@ -767,7 +809,7 @@ export function AdminDashboard() {
 
           {tab === "employees" && (
             <div className="admin-section-grid">
-              <section className="panel employee-form-panel">
+              <Paper component="section" elevation={0} className="panel employee-form-panel">
                 <div className="panel-heading">
                   <div>
                     <p className="eyebrow">{editingId ? "EDIT STAFF" : "ADD STAFF"}</p>
@@ -777,7 +819,7 @@ export function AdminDashboard() {
                 <form className="admin-form" onSubmit={saveEmployee}>
                   <label>
                     이름
-                    <input
+                    <MaterialInput
                       maxLength={60}
                       onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                       placeholder="직원 이름"
@@ -787,7 +829,8 @@ export function AdminDashboard() {
                   </label>
                   <label>
                     고용 형태
-                    <select
+                    <MaterialSelect
+                      aria-label="고용 형태"
                       onChange={(event) =>
                         setDraft({
                           ...draft,
@@ -797,15 +840,15 @@ export function AdminDashboard() {
                       }
                       value={draft.employmentType}
                     >
-                      <option value="hourly">시급제</option>
-                      <option value="regular">정규직 (월급제)</option>
-                    </select>
+                      <MenuItem value="hourly">시급제</MenuItem>
+                      <MenuItem value="regular">정규직 (월급제)</MenuItem>
+                    </MaterialSelect>
                   </label>
                   {draft.employmentType === "regular" ? (
                     <>
                       <label>
                         월급 (포괄임금, 원)
-                        <input
+                        <MaterialInput
                           min="1"
                           onChange={(event) =>
                             setDraft({ ...draft, monthlySalary: event.target.value })
@@ -824,7 +867,8 @@ export function AdminDashboard() {
                     <>
                       <label>
                         시급 유형
-                        <select
+                        <MaterialSelect
+                          aria-label="시급 유형"
                           onChange={(event) =>
                             setDraft({
                               ...draft,
@@ -837,14 +881,14 @@ export function AdminDashboard() {
                           }
                           value={draft.wageMode}
                         >
-                          <option value="minimum">최저시급 연동</option>
-                          <option value="fixed">고정 시급</option>
-                        </select>
+                          <MenuItem value="minimum">최저시급 연동</MenuItem>
+                          <MenuItem value="fixed">고정 시급</MenuItem>
+                        </MaterialSelect>
                       </label>
                       {draft.wageMode === "fixed" && (
                         <label>
                           계약 시급 (원)
-                          <input
+                          <MaterialInput
                             min="1"
                             onChange={(event) =>
                               setDraft({ ...draft, hourlyWage: event.target.value })
@@ -862,7 +906,7 @@ export function AdminDashboard() {
                     <label>
                       주 소정근로시간
                       <span className="input-suffix">
-                        <input
+                        <MaterialInput
                           max="80"
                           min="0"
                           onChange={(event) =>
@@ -879,7 +923,7 @@ export function AdminDashboard() {
                     <label>
                       일 휴게시간
                       <span className="input-suffix">
-                        <input
+                        <MaterialInput
                           max="600"
                           min="0"
                           onChange={(event) =>
@@ -902,22 +946,22 @@ export function AdminDashboard() {
                   </p>
                   <div className="form-actions">
                     {editingId && (
-                      <button
+                      <Button
                         className="button button-secondary"
                         onClick={cancelEdit}
                         type="button"
                       >
                         취소
-                      </button>
+                      </Button>
                     )}
-                    <button className="button button-primary" disabled={saving} type="submit">
+                    <Button className="button button-primary" disabled={saving} type="submit">
                       {saving ? "저장 중…" : editingId ? "수정 저장" : "직원 등록"}
-                    </button>
+                    </Button>
                   </div>
                 </form>
-              </section>
+              </Paper>
 
-              <section className="panel employee-list-panel">
+              <Paper component="section" elevation={0} className="panel employee-list-panel">
                 <div className="panel-heading">
                   <div>
                     <p className="eyebrow">STAFF DIRECTORY</p>
@@ -951,30 +995,30 @@ export function AdminDashboard() {
                         <span className={`active-tag ${employee.active === 1 ? "" : "inactive-tag"}`}>
                           {employee.active === 1 ? "활성" : "비활성"}
                         </span>
-                        <button
+                        <Button
                           className="small-action"
                           onClick={() => beginEdit(employee)}
                           type="button"
                         >
                           수정
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           className="small-action"
                           onClick={() => void toggleActive(employee)}
                           type="button"
                         >
                           {employee.active === 1 ? "비활성화" : "활성화"}
-                        </button>
+                        </Button>
                       </article>
                     ))}
                   </div>
                 )}
-              </section>
+              </Paper>
             </div>
           )}
 
           {tab === "schedule" && (
-            <section className="panel schedule-panel">
+            <Paper component="section" elevation={0} className="panel schedule-panel">
               <div className="schedule-toolbar">
                 <div>
                   <p className="eyebrow">WEEKLY ATTENDANCE</p>
@@ -986,7 +1030,7 @@ export function AdminDashboard() {
                   </p>
                 </div>
                 <div className="week-controls">
-                  <button
+                  <Button
                     aria-label="이전 주"
                     className="icon-button week-arrow"
                     onClick={() => {
@@ -997,9 +1041,9 @@ export function AdminDashboard() {
                     type="button"
                   >
                     <ChevronLeft size={22} />
-                  </button>
-                  <button
-                    className="button button-secondary week-today"
+                  </Button>
+                  <Button
+                    className="icon-button week-today"
                     onClick={() => {
                       const currentWeek = getWeekStart(getKstDate());
                       if (currentWeek === weekStart) {
@@ -1013,8 +1057,8 @@ export function AdminDashboard() {
                     type="button"
                   >
                     이번 주
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     aria-label="다음 주"
                     className="icon-button week-arrow"
                     onClick={() => {
@@ -1025,7 +1069,7 @@ export function AdminDashboard() {
                     type="button"
                   >
                     <ChevronRight size={22} />
-                  </button>
+                  </Button>
                 </div>
               </div>
               {scheduleLoading ? (
@@ -1035,12 +1079,12 @@ export function AdminDashboard() {
               ) : (
                 <WeeklyAttendanceSummary summary={weeklySummary} />
               )}
-            </section>
+            </Paper>
           )}
 
           {tab === "payroll" && (
             <div className="payroll-view">
-              <section className="panel payroll-panel">
+              <Paper component="section" elevation={0} className="panel payroll-panel">
                 <div className="payroll-toolbar">
                   <div>
                     <p className="eyebrow">MONTH-TO-DATE</p>
@@ -1057,10 +1101,9 @@ export function AdminDashboard() {
                   />
                 </div>
                 <label className="toggle-row">
-                  <input
+                  <Checkbox
                     checked={includeInProgress}
                     onChange={(event) => setIncludeInProgress(event.target.checked)}
-                    type="checkbox"
                   />
                   <span>진행 중 근무 포함</span>
                   <small>체크 해제 시 퇴근 처리된 기록만 계산합니다.</small>
@@ -1094,6 +1137,7 @@ export function AdminDashboard() {
                             <td>{formatHours(item.workedMinutes)}</td>
                             <td>{formatCurrency(item.basePay)}</td>
                             <td>
+                              <div className="holiday-pay-cell">
                               {item.employmentType === "regular"
                                 ? "월급 포함"
                                 : formatCurrency(item.holidayPay)}
@@ -1129,6 +1173,7 @@ export function AdminDashboard() {
                                   ))}
                                 </details>
                               )}
+                              </div>
                             </td>
                             <td>
                               <span className="holiday-count">
@@ -1158,96 +1203,69 @@ export function AdminDashboard() {
                   <p>결근은 해당 주 주휴수당을 제외하며, 지각·조퇴는 별도 상태로 표시하고 결근으로 처리하지 않습니다. 정규직은 입력한 월급 전액을 기준으로 표시합니다.</p>
                   <p>가불 등록액은 조회 월 급여에서 차감합니다. 연장·야간수당은 항목별로 분리 계산하지 않습니다.</p>
                 </div>
-              </section>
+              </Paper>
             </div>
           )}
 
           {tab === "calendar" && (
             <div className="payroll-view">
-              <section className="panel calendar-panel">
+              <Paper component="section" elevation={0} className="panel calendar-panel">
                 <div className="calendar-heading">
                   <div>
                     <p className="eyebrow">ATTENDANCE CALENDAR</p>
                     <h3>{month} 근태 달력</h3>
                     <p className="form-hint">
-                      날짜 빈 곳을 더블클릭하면 근태를 등록하고, 항목을 더블클릭하면 수정할 수 있습니다.
+                      날짜의 추가 버튼으로 근태를 등록하고,<br />
+                      출퇴근 또는 상태를 눌러 수정할 수 있습니다.<br />
                     </p>
                   </div>
-                  <MonthPicker
-                    draft={monthDraft}
-                    onChange={setMonthDraft}
-                    onSubmit={searchMonth}
-                    years={[...new Set([...availableYears, monthDraft.slice(0, 4)])].sort()}
-                  />
+                  <div className="calendar-month-controls" role="group" aria-label="달력 월 이동">
+                    <Button
+                      aria-label="이전 달"
+                      className="icon-button calendar-month-arrow"
+                      disabled={month === "0001-01"}
+                      onClick={() => showMonth(addMonths(month, -1))}
+                      type="button"
+                    >
+                      <ChevronLeft size={22} />
+                    </Button>
+                    <MaterialSelect
+                      aria-label="달력 연도"
+                      onChange={(event) => showMonth(`${event.target.value}-${month.slice(5)}`)}
+                      value={month.slice(0, 4)}
+                    >
+                      {[...new Set([
+                        ...availableYears,
+                        ...Array.from({ length: 11 }, (_, index) => Number(month.slice(0, 4)) + index - 5)
+                          .filter((year) => year >= 1 && year <= 9998)
+                          .map((year) => String(year).padStart(4, "0")),
+                      ])].sort().map((year) => (
+                        <MenuItem key={year} value={year}>{year}년</MenuItem>
+                      ))}
+                    </MaterialSelect>
+                    <MaterialSelect
+                      aria-label="달력 월"
+                      onChange={(event) => showMonth(`${month.slice(0, 4)}-${event.target.value}`)}
+                      value={month.slice(5)}
+                    >
+                      {Array.from({ length: 12 }, (_, index) => {
+                        const value = String(index + 1).padStart(2, "0");
+                        return <MenuItem key={value} value={value}>{index + 1}월</MenuItem>;
+                      })}
+                    </MaterialSelect>
+                    <Button
+                      aria-label="다음 달"
+                      className="icon-button calendar-month-arrow"
+                      disabled={month === "9998-12"}
+                      onClick={() => showMonth(addMonths(month, 1))}
+                      type="button"
+                    >
+                      <ChevronRight size={22} />
+                    </Button>
+                  </div>
                 </div>
-                <form className="calendar-status-form" onSubmit={(event) => void saveAttendanceStatus(event)}>
-                  <label>
-                    날짜
-                    <input
-                      onChange={(event) =>
-                        setAttendanceStatusDraft({
-                          ...attendanceStatusDraft,
-                          workDate: event.target.value,
-                        })
-                      }
-                      required
-                      type="date"
-                      value={attendanceStatusDraft.workDate}
-                    />
-                  </label>
-                  <label>
-                    직원
-                    <select
-                      onChange={(event) =>
-                        setAttendanceStatusDraft({
-                          ...attendanceStatusDraft,
-                          employeeId: event.target.value,
-                        })
-                      }
-                      required
-                      value={
-                        attendanceStatusDraft.employeeId ||
-                        employees.find((employee) => employee.active === 1)?.id ||
-                        ""
-                      }
-                    >
-                      {employees
-                        .filter((employee) => employee.active === 1)
-                        .map((employee) => (
-                          <option key={employee.id} value={employee.id}>
-                            {employee.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label>
-                    근태 상태
-                    <select
-                      onChange={(event) =>
-                        setAttendanceStatusDraft({
-                          ...attendanceStatusDraft,
-                          status: event.target.value as typeof attendanceStatusDraft.status,
-                        })
-                      }
-                      value={attendanceStatusDraft.status}
-                    >
-                      <option value="absent">결근</option>
-                      <option value="late">지각</option>
-                      <option value="early_leave">조퇴</option>
-                      <option value="late_early">지각 · 조퇴</option>
-                      <option value="none">상태 삭제</option>
-                    </select>
-                  </label>
-                  <button
-                    className="button button-primary"
-                    disabled={saving || employees.every((employee) => employee.active !== 1)}
-                    type="submit"
-                  >
-                    상태 저장
-                  </button>
-                </form>
                 <div className="calendar-grid calendar-weekdays">
-                  {["월", "화", "수", "목", "금", "토", "일"].map((day) => (
+                  {["일", "월", "화", "수", "목", "금", "토"].map((day) => (
                     <div key={day}>{day}</div>
                   ))}
                 </div>
@@ -1257,67 +1275,65 @@ export function AdminDashboard() {
                       aria-label={`${day.date} 근태 등록`}
                       className={`calendar-cell ${day.inMonth ? "" : "calendar-outside"} ${day.date === today ? "calendar-today" : ""}`}
                       key={day.date}
-                      onDoubleClick={(event) => {
-                        if (!(event.target as HTMLElement).closest("button")) {
-                          beginNewAttendance(day.date);
-                        }
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-                          event.preventDefault();
-                          beginNewAttendance(day.date);
-                        }
-                      }}
-                      tabIndex={0}
                     >
-                      <strong>{Number(day.date.slice(-2))}</strong>
+                      <div className="calendar-cell-header">
+                        <strong>{Number(day.date.slice(-2))}</strong>
+                      </div>
                       <div className="calendar-cell-events">
                         {day.entries.map(({ record, status }) => (
-                          <button
-                            aria-label={`${record.employee_name} 출퇴근 시각 수정`}
-                            className={`calendar-event calendar-event-button ${status ? `calendar-status-${status.status}` : record.clock_out ? "event-attendance" : "event-open"}`}
-                            key={record.id}
-                            onDoubleClick={() => beginAttendanceEdit(record)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                beginAttendanceEdit(record);
-                              }
-                            }}
-                            title={`${formatKstClock(record.clock_in)} 출근${record.clock_out ? ` · ${formatKstClock(record.clock_out)} 퇴근` : " · 근무 중"}${status ? ` · ${ATTENDANCE_STATUS_LABELS[status.status]}` : ""} · 더블클릭하여 수정`}
-                            type="button"
-                          >
-                            {record.employee_name} {status ? ATTENDANCE_STATUS_LABELS[status.status] : record.clock_out ? "출근" : "근무"}
-                          </button>
+                          <div className="calendar-entry" key={record.id}>
+                            <Button
+                              aria-label={`${record.employee_name} 출퇴근 시각 수정`}
+                              className={`calendar-event calendar-event-button ${record.clock_out ? "event-attendance" : "event-open"}`}
+                              onClick={() => beginAttendanceEdit(record)}
+                              title={`${formatKstClock(record.clock_in)} 출근${record.clock_out ? ` · ${formatKstClock(record.clock_out)} 퇴근` : " · 근무 중"} · 눌러서 수정`}
+                              type="button"
+                            >
+                              {record.employee_name} {record.clock_out ? "출근" : "근무"}
+                            </Button>
+                            {status && (
+                              <Button
+                                aria-label={`${status.employee_name} ${ATTENDANCE_STATUS_LABELS[status.status]} 상태 수정`}
+                                className={`calendar-event calendar-event-button calendar-status-button calendar-status-${status.status}`}
+                                onClick={() => beginAttendanceStatusEdit(status)}
+                                title={`${status.employee_name} ${ATTENDANCE_STATUS_LABELS[status.status]} · 눌러서 수정`}
+                                type="button"
+                              >
+                                {ATTENDANCE_STATUS_LABELS[status.status]}
+                              </Button>
+                            )}
+                          </div>
                         ))}
                         {day.standaloneStatuses.map((status) => (
-                          <button
+                          <Button
                             aria-label={`${status.employee_name} ${ATTENDANCE_STATUS_LABELS[status.status]} 상태 수정`}
                             className={`calendar-event calendar-event-button calendar-status-${status.status}`}
                             key={status.id}
-                            onDoubleClick={() => beginAttendanceStatusEdit(status)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                beginAttendanceStatusEdit(status);
-                              }
-                            }}
-                            title={`${status.employee_name} ${ATTENDANCE_STATUS_LABELS[status.status]} · 더블클릭하여 수정`}
+                            onClick={() => beginAttendanceStatusEdit(status)}
+                            title={`${status.employee_name} ${ATTENDANCE_STATUS_LABELS[status.status]} · 눌러서 수정`}
                             type="button"
                           >
                             {status.employee_name} {ATTENDANCE_STATUS_LABELS[status.status]}
-                          </button>
+                          </Button>
                         ))}
                       </div>
+                      <Button
+                        aria-label={`${day.date} 근태 추가`}
+                        className="calendar-add"
+                        onClick={() => beginNewAttendance(day.date)}
+                        type="button"
+                      >
+                        추가
+                      </Button>
                     </article>
                   ))}
                 </div>
-              </section>
+              </Paper>
             </div>
           )}
 
           {tab === "payroll" && (
-            <section className="panel advance-panel">
+            <Paper component="section" elevation={0} className="panel advance-panel">
               <div className="panel-heading">
                 <div>
                   <p className="eyebrow">SALARY ADVANCE</p>
@@ -1330,7 +1346,8 @@ export function AdminDashboard() {
               <form className="advance-form" onSubmit={saveSalaryAdvance}>
                 <label>
                   직원
-                  <select
+                  <MaterialSelect
+                    aria-label="직원"
                     onChange={(event) =>
                       setAdvanceDraft({ ...advanceDraft, employeeId: event.target.value })
                     }
@@ -1344,15 +1361,15 @@ export function AdminDashboard() {
                     {employees
                       .filter((employee) => employee.active === 1)
                       .map((employee) => (
-                        <option key={employee.id} value={employee.id}>
+                        <MenuItem key={employee.id} value={employee.id}>
                           {employee.name}
-                        </option>
+                        </MenuItem>
                       ))}
-                  </select>
+                  </MaterialSelect>
                 </label>
                 <label>
                   지급일
-                  <input
+                  <MaterialInput
                     onChange={(event) =>
                       setAdvanceDraft({ ...advanceDraft, advanceDate: event.target.value })
                     }
@@ -1363,7 +1380,7 @@ export function AdminDashboard() {
                 </label>
                 <label>
                   금액 (원)
-                  <input
+                  <MaterialInput
                     min="1"
                     onChange={(event) =>
                       setAdvanceDraft({ ...advanceDraft, amount: event.target.value })
@@ -1376,7 +1393,7 @@ export function AdminDashboard() {
                 </label>
                 <label>
                   메모
-                  <input
+                  <MaterialInput
                     maxLength={200}
                     onChange={(event) =>
                       setAdvanceDraft({ ...advanceDraft, note: event.target.value })
@@ -1384,13 +1401,13 @@ export function AdminDashboard() {
                     value={advanceDraft.note}
                   />
                 </label>
-                <button
+                <Button
                   className="button button-primary"
                   disabled={saving || employees.every((employee) => employee.active !== 1)}
                   type="submit"
                 >
                   가불 등록
-                </button>
+                </Button>
               </form>
               {employees.every((employee) => employee.active !== 1) && (
                 <p className="empty-copy">가불을 등록할 활성 직원이 없습니다.</p>
@@ -1422,14 +1439,14 @@ export function AdminDashboard() {
                         <td>{formatCurrency(advance.amount)}</td>
                         <td>{advance.note || "—"}</td>
                         <td>
-                          <button
+                          <Button
                             className="small-action"
                             disabled={saving}
                             onClick={() => void deleteSalaryAdvance(advance.id)}
                             type="button"
                           >
                             삭제
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -1439,11 +1456,11 @@ export function AdminDashboard() {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </Paper>
           )}
 
           {tab === "wages" && (
-            <section className="panel wage-panel">
+            <Paper component="section" elevation={0} className="panel wage-panel">
               <div className="panel-heading">
                 <div>
                   <p className="eyebrow">MINIMUM WAGE HISTORY</p>
@@ -1456,7 +1473,7 @@ export function AdminDashboard() {
               <form className="wage-form" onSubmit={saveMinimumWage}>
                 <label>
                   최저시급 (원)
-                  <input
+                  <MaterialInput
                     min="1"
                     onChange={(event) => setMinimumAmount(event.target.value)}
                     required
@@ -1467,16 +1484,16 @@ export function AdminDashboard() {
                 </label>
                 <label>
                   적용 기준일
-                  <input
+                  <MaterialInput
                     onChange={(event) => setMinimumDate(event.target.value)}
                     required
                     type="date"
                     value={minimumDate}
                   />
                 </label>
-                <button className="button button-primary" disabled={saving} type="submit">
+                <Button className="button button-primary" disabled={saving} type="submit">
                   {saving ? "저장 중…" : "기준 저장"}
-                </button>
+                </Button>
               </form>
               <div className="wage-history">
                 {(overview?.minimumWages ?? [])
@@ -1494,21 +1511,20 @@ export function AdminDashboard() {
                     </div>
                   ))}
               </div>
-            </section>
+            </Paper>
           )}
         </section>
       </div>
       {attendanceEdit && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !attendanceSaving) {
-              setAttendanceEdit(null);
-            }
+        <Dialog
+          aria-labelledby="attendance-edit-title"
+          onClose={() => {
+            if (!attendanceSaving) setAttendanceEdit(null);
           }}
+          open
         >
           <form className="punch-modal attendance-edit-modal" onSubmit={saveAttendanceEdit}>
-            <button
+            <Button
               aria-label="닫기"
               className="modal-close"
               disabled={attendanceSaving}
@@ -1516,72 +1532,95 @@ export function AdminDashboard() {
               type="button"
             >
               <X size={21} />
-            </button>
+            </Button>
             <div className="modal-icon modal-icon-in"><Clock3 size={25} /></div>
             <p className="eyebrow">EDIT ATTENDANCE</p>
-            <h2>{attendanceEdit.employeeName} 근태 수정</h2>
-            <p>시간은 한국 표준시(KST) 기준으로 저장됩니다.</p>
+            <h2 id="attendance-edit-title">{attendanceEdit.employeeName} 근태 수정</h2>
+            <p>{attendanceEdit.workDate} · 한국 표준시</p>
             <div className="attendance-edit-fields">
               <label>
                 출근 시각
-                <input
+                <MaterialInput
                   onChange={(event) =>
                     setAttendanceEdit({ ...attendanceEdit, clockIn: event.target.value })
                   }
                   required
                   step="60"
-                  type="datetime-local"
+                  type="time"
                   value={attendanceEdit.clockIn}
                 />
               </label>
               <label>
                 퇴근 시각
-                <input
+                <MaterialInput
                   onChange={(event) =>
                     setAttendanceEdit({ ...attendanceEdit, clockOut: event.target.value })
                   }
                   step="60"
-                  type="datetime-local"
+                  type="time"
                   value={attendanceEdit.clockOut}
                 />
               </label>
+              {attendanceEdit.clockOut && (
+                attendanceEdit.clockOutDate !== attendanceEdit.workDate &&
+                attendanceEdit.clockOutDate !== addDays(attendanceEdit.workDate, 1)
+                  ? <p className="form-hint">기존 퇴근 날짜 {attendanceEdit.clockOutDate}를 유지합니다.</p>
+                  : (
+                    <label className="attendance-next-day">
+                      <Checkbox
+                        checked={attendanceEdit.clockOutDate !== attendanceEdit.workDate}
+                        onChange={(event) =>
+                          setAttendanceEdit({
+                            ...attendanceEdit,
+                            clockOutDate: event.target.checked
+                              ? addDays(attendanceEdit.workDate, 1)
+                              : attendanceEdit.workDate,
+                          })
+                        }
+                      />
+                      퇴근은 다음 날
+                    </label>
+                  )
+              )}
             </div>
             <p className="form-hint">퇴근 시각을 비우면 근무 중 기록으로 저장합니다.</p>
             {formError && <p className="form-error" role="alert">{formError}</p>}
-            <div className="modal-actions">
-              <button
-                className="button button-secondary modal-button"
+            <div className="modal-actions attendance-modal-actions">
+              <Button
+                className="button button-danger modal-button"
                 disabled={attendanceSaving}
-                onClick={() => setAttendanceEdit(null)}
+                onClick={() => void deleteAttendance()}
                 type="button"
               >
-                취소
-              </button>
-              <button
+                삭제
+              </Button>
+              <Button
                 className="button button-primary modal-button"
                 disabled={attendanceSaving}
                 type="submit"
               >
                 {attendanceSaving ? "저장 중…" : "저장"}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
       {attendanceStatusEdit && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !saving) {
-              setAttendanceStatusEdit(null);
-            }
+        <Dialog
+          aria-labelledby="attendance-status-title"
+          onClose={() => {
+            if (!saving) setAttendanceStatusEdit(null);
           }}
+          open
         >
           <form
             className="punch-modal attendance-edit-modal"
-            onSubmit={(event) => void saveAttendanceStatus(event, attendanceStatusEdit)}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveAttendanceStatus(attendanceStatusEdit);
+            }}
           >
-            <button
+            <Button
               aria-label="닫기"
               className="modal-close"
               disabled={saving}
@@ -1589,15 +1628,16 @@ export function AdminDashboard() {
               type="button"
             >
               <X size={21} />
-            </button>
+            </Button>
             <div className="modal-icon modal-icon-in"><CalendarDays size={25} /></div>
             <p className="eyebrow">EDIT ATTENDANCE STATUS</p>
-            <h2>{attendanceStatusEdit.employeeName} 근태 상태 수정</h2>
+            <h2 id="attendance-status-title">{attendanceStatusEdit.employeeName} 근태 상태 수정</h2>
             <p>{attendanceStatusEdit.workDate}</p>
             <div className="attendance-edit-fields">
               <label>
                 근태 상태
-                <select
+                <MaterialSelect
+                  aria-label="근태 상태"
                   onChange={(event) =>
                     setAttendanceStatusEdit({
                       ...attendanceStatusEdit,
@@ -1606,15 +1646,14 @@ export function AdminDashboard() {
                   }
                   value={attendanceStatusEdit.status}
                 >
-                  <option value="absent">결근</option>
+                  <MenuItem value="absent">결근</MenuItem>
                   {attendanceStatusEdit.originalStatus === "absent" && (
-                    <option value="present">정상 출근</option>
+                    <MenuItem value="present">정상 출근</MenuItem>
                   )}
-                  <option value="late">지각</option>
-                  <option value="early_leave">조퇴</option>
-                  <option value="late_early">지각 · 조퇴</option>
-                  <option value="none">상태 삭제</option>
-                </select>
+                  <MenuItem value="late">지각</MenuItem>
+                  <MenuItem value="early_leave">조퇴</MenuItem>
+                  <MenuItem value="late_early">지각 · 조퇴</MenuItem>
+                </MaterialSelect>
               </label>
               {attendanceStatusEdit.originalStatus === "absent" &&
                 attendanceStatusEdit.status !== "absent" &&
@@ -1622,7 +1661,7 @@ export function AdminDashboard() {
                   <>
                     <label>
                       출근 시각
-                      <input
+                      <MaterialInput
                         onChange={(event) =>
                           setAttendanceStatusEdit({
                             ...attendanceStatusEdit,
@@ -1631,13 +1670,13 @@ export function AdminDashboard() {
                         }
                         required
                         step="60"
-                        type="datetime-local"
+                        type="time"
                         value={attendanceStatusEdit.clockIn}
                       />
                     </label>
                     <label>
                       퇴근 시각
-                      <input
+                      <MaterialInput
                         onChange={(event) =>
                           setAttendanceStatusEdit({
                             ...attendanceStatusEdit,
@@ -1645,46 +1684,63 @@ export function AdminDashboard() {
                           })
                         }
                         step="60"
-                        type="datetime-local"
+                        type="time"
                         value={attendanceStatusEdit.clockOut}
                       />
                     </label>
-                    <p className="form-hint">출근 날짜는 선택한 날짜와 같아야 합니다. 퇴근 시각을 비우면 근무 중으로 기록합니다.</p>
+                    {attendanceStatusEdit.clockOut && (
+                      <label className="attendance-next-day">
+                        <Checkbox
+                          checked={attendanceStatusEdit.clockOutNextDay}
+                          onChange={(event) =>
+                            setAttendanceStatusEdit({
+                              ...attendanceStatusEdit,
+                              clockOutNextDay: event.target.checked,
+                            })
+                          }
+                        />
+                        퇴근은 다음 날
+                      </label>
+                    )}
+                    <p className="form-hint">선택한 날짜에 기록합니다. 퇴근 시각을 비우면 근무 중으로 기록합니다.</p>
                   </>
                 )}
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
-            <div className="modal-actions">
-              <button
-                className="button button-secondary modal-button"
+            <div className="modal-actions attendance-modal-actions">
+              <Button
+                className="button button-danger modal-button"
                 disabled={saving}
-                onClick={() => setAttendanceStatusEdit(null)}
+                onClick={() => {
+                  if (window.confirm("이 근태 상태를 삭제할까요? 출퇴근 기록은 유지됩니다.")) {
+                    void saveAttendanceStatus({ ...attendanceStatusEdit, status: "none" });
+                  }
+                }}
                 type="button"
               >
-                취소
-              </button>
-              <button
+                상태 삭제
+              </Button>
+              <Button
                 className="button button-primary modal-button"
                 disabled={saving}
                 type="submit"
               >
                 {saving ? "저장 중…" : "저장"}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
       {newAttendance && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !saving) {
-              setNewAttendance(null);
-            }
+        <Dialog
+          aria-labelledby="attendance-add-title"
+          onClose={() => {
+            if (!saving) setNewAttendance(null);
           }}
+          open
         >
           <form className="punch-modal attendance-edit-modal" onSubmit={saveNewAttendance}>
-            <button
+            <Button
               aria-label="닫기"
               className="modal-close"
               disabled={saving}
@@ -1692,94 +1748,76 @@ export function AdminDashboard() {
               type="button"
             >
               <X size={21} />
-            </button>
+            </Button>
             <div className="modal-icon modal-icon-in"><CalendarDays size={25} /></div>
             <p className="eyebrow">ADD ATTENDANCE</p>
-            <h2>근태 등록</h2>
+            <h2 id="attendance-add-title">근태 등록</h2>
             <p>{newAttendance.workDate} · 한국 표준시</p>
             <div className="attendance-edit-fields">
               <label>
                 직원
-                <select
+                <MaterialSelect
+                  aria-label="직원"
                   onChange={(event) =>
                     setNewAttendance({ ...newAttendance, employeeId: event.target.value })
                   }
                   required
                   value={newAttendance.employeeId}
                 >
-                  <option value="" disabled>직원 선택</option>
+                  <MenuItem value="" disabled>직원 선택</MenuItem>
                   {employees.filter((employee) => employee.active === 1).map((employee) => (
-                    <option key={employee.id} value={employee.id}>{employee.name}</option>
+                    <MenuItem key={employee.id} value={employee.id}>{employee.name}</MenuItem>
                   ))}
-                </select>
+                </MaterialSelect>
               </label>
               <label>
-                근태 상태
-                <select
+                출근 시각
+                <MaterialInput
                   onChange={(event) =>
-                    setNewAttendance({
-                      ...newAttendance,
-                      status: event.target.value as NewAttendanceDraft["status"],
-                    })
+                    setNewAttendance({ ...newAttendance, clockIn: event.target.value })
                   }
-                  value={newAttendance.status}
-                >
-                  <option value="present">정상 출근</option>
-                  <option value="absent">결근</option>
-                  <option value="late">지각</option>
-                  <option value="early_leave">조퇴</option>
-                  <option value="late_early">지각 · 조퇴</option>
-                </select>
+                  required
+                  step="60"
+                  type="time"
+                  value={newAttendance.clockIn}
+                />
               </label>
-              {newAttendance.status !== "absent" && (
-                <>
-                  <label>
-                    출근 시각
-                    <input
-                      onChange={(event) =>
-                        setNewAttendance({ ...newAttendance, clockIn: event.target.value })
-                      }
-                      required
-                      step="60"
-                      type="datetime-local"
-                      value={newAttendance.clockIn}
-                    />
-                  </label>
-                  <label>
-                    퇴근 시각
-                    <input
-                      onChange={(event) =>
-                        setNewAttendance({ ...newAttendance, clockOut: event.target.value })
-                      }
-                      step="60"
-                      type="datetime-local"
-                      value={newAttendance.clockOut}
-                    />
-                  </label>
-                  <p className="form-hint">출근 날짜는 선택한 날짜와 같아야 합니다. 퇴근 시각을 비우면 근무 중으로 기록합니다.</p>
-                </>
+              <label>
+                퇴근 시각
+                <MaterialInput
+                  onChange={(event) =>
+                    setNewAttendance({ ...newAttendance, clockOut: event.target.value })
+                  }
+                  step="60"
+                  type="time"
+                  value={newAttendance.clockOut}
+                />
+              </label>
+              {newAttendance.clockOut && (
+                <label className="attendance-next-day">
+                  <Checkbox
+                    checked={newAttendance.clockOutNextDay}
+                    onChange={(event) =>
+                      setNewAttendance({ ...newAttendance, clockOutNextDay: event.target.checked })
+                    }
+                  />
+                  퇴근은 다음 날
+                </label>
               )}
+              <p className="form-hint">선택한 날짜에 기록합니다. 퇴근 시각을 비우면 근무 중으로 기록합니다.</p>
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="modal-actions">
-              <button
-                className="button button-secondary modal-button"
-                disabled={saving}
-                onClick={() => setNewAttendance(null)}
-                type="button"
-              >
-                취소
-              </button>
-              <button
+              <Button
                 className="button button-primary modal-button"
                 disabled={saving || !newAttendance.employeeId}
                 type="submit"
               >
                 {saving ? "저장 중…" : "등록"}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
     </main>
   );

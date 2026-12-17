@@ -4,12 +4,13 @@ import { db } from "@/lib/db";
 
 const COOKIE_NAME = "pos_admin_session";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const REMEMBERED_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function cookieOptions(expiresAt: Date) {
+function cookieOptions(expiresAt: Date, remember: boolean) {
   return {
     httpOnly: true,
     secure:
@@ -18,20 +19,24 @@ function cookieOptions(expiresAt: Date) {
         : process.env.SESSION_COOKIE_SECURE === "true",
     sameSite: "strict" as const,
     path: "/",
-    expires: expiresAt,
-    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+    ...(remember
+      ? {
+          expires: expiresAt,
+          maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+        }
+      : {}),
   };
 }
 
-export async function createAdminSession() {
+export async function createAdminSession(remember: boolean) {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = Date.now() + SESSION_TTL_MS;
+  const expiresAt = Date.now() + (remember ? REMEMBERED_SESSION_TTL_MS : SESSION_TTL_MS);
   db.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?").run(Date.now());
   db.prepare(
     "INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)",
   ).run(hashToken(token), expiresAt);
   const cookieStore = await cookies();
-  cookieStore.set(COOKIE_NAME, token, cookieOptions(new Date(expiresAt)));
+  cookieStore.set(COOKIE_NAME, token, cookieOptions(new Date(expiresAt), remember));
 }
 
 export async function hasAdminSession() {

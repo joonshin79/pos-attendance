@@ -31,6 +31,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select { font: inherit; }
+.material-input, .material-select { min-width: 0; width: 100%; }
+.material-input .MuiOutlinedInput-root, .material-select { height: 56px; }
+.material-input .MuiOutlinedInput-input {
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  padding: 0 14px;
+}
+.material-select .MuiSelect-select { align-items: center; display: flex; padding-right: 38px; }
+.material-select .MuiSelect-icon { right: 10px; }
 button { color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid rgba(24, 122, 91, 0.35);
@@ -250,6 +260,7 @@ a { color: inherit; text-decoration: none; }
   display: flex;
   height: 56px;
   justify-content: center;
+  min-width: 0;
   position: absolute;
   right: 12px;
   top: 12px;
@@ -269,7 +280,7 @@ a { color: inherit; text-decoration: none; }
 .modal-icon-out { background: #fff0df; color: #a85e19; }
 .punch-modal h2 { font-size: 27px; letter-spacing: -0.8px; margin: 0 0 7px; }
 .punch-modal > p:not(.eyebrow) { color: var(--muted); margin: 0 0 23px; }
-input, select {
+select {
   background: white;
   border: 1px solid #dce5e0;
   border-radius: 10px;
@@ -278,8 +289,17 @@ input, select {
   padding: 0 13px;
   width: 100%;
 }
+input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  height: 56px;
+  max-width: 100%;
+  min-width: 0;
+}
+input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 input::placeholder { color: #a7b0ac; }
-.modal-actions { display: grid; gap: 10px; grid-template-columns: 1fr 1.4fr; margin-top: 22px; }
+.modal-actions { display: grid; gap: 10px; grid-template-columns: 1fr; margin-top: 22px; }
 .modal-button { min-height: 60px; }
 .form-error { color: #a13e3e; font-size: 13px; margin: 12px 0 0; }
 
@@ -314,6 +334,8 @@ input::placeholder { color: #a7b0ac; }
   font-weight: 700;
   gap: 7px;
 }
+.auth-form .remember-login { align-items: center; display: flex; gap: 9px; min-height: 36px; }
+.remember-login .MuiCheckbox-root, .attendance-next-day .MuiCheckbox-root, .toggle-row .MuiCheckbox-root { padding: 0; }
 .auth-submit { margin-top: 4px; width: 100%; }
 .auth-back { color: var(--green); display: inline-block; font-size: 13px; font-weight: 700; margin-top: 22px; }
 
@@ -374,8 +396,9 @@ input::placeholder { color: #a7b0ac; }
 .panel-heading h3, .schedule-toolbar h3, .payroll-toolbar h3, .calendar-heading h3 { font-size: 21px; letter-spacing: -0.5px; margin: 0; }
 .heading-count { color: var(--quiet); font-size: 15px; font-weight: 600; margin-left: 4px; }
 .admin-form input, .admin-form select { min-height: 52px; }
+.admin-form .material-input .MuiOutlinedInput-root, .admin-form .material-select { height: 52px; }
 .form-two-columns { display: grid; gap: 11px; grid-template-columns: 1fr 1fr; }
-.input-suffix { align-items: center; color: var(--muted); display: flex; gap: 8px; }
+.input-suffix { align-items: center; color: var(--muted); display: flex; gap: 8px; white-space: nowrap; }
 .input-suffix input { min-width: 0; }
 .form-hint { color: var(--muted); font-size: 13px; line-height: 1.55; margin: 8px 0 0; }
 .form-actions { display: flex; gap: 9px; margin-top: 4px; }
@@ -404,8 +427,8 @@ input::placeholder { color: #a7b0ac; }
 .schedule-toolbar h3 { font-size: 23px; }
 .schedule-toolbar .form-hint { max-width: 620px; }
 .week-controls { align-items: center; display: flex; gap: 5px; }
-.week-arrow { border: 1px solid var(--line); height: 56px; width: 56px; }
-.week-today { min-height: 56px; }
+.week-arrow, .calendar-month-arrow { height: 44px; min-height: 44px; min-width: 44px; padding: 0; width: 44px; }
+.week-today { font-size: 15px; font-weight: 700; min-height: 44px; padding: 0 8px; }
 .weekly-hours-panel { background: #f7faf8; border: 1px solid #edf2ef; border-radius: 13px; margin-top: 18px; padding: 15px; }
 .weekly-hours-heading { align-items: center; display: flex; justify-content: space-between; }
 .weekly-hours-heading strong { font-size: 15px; }
@@ -438,16 +461,15 @@ input::placeholder { color: #a7b0ac; }
 .schedule-status { border-radius: 4px; font-size: 13px; font-weight: 700; padding: 3px 6px; }
 .schedule-shift-times { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .schedule-worked-hours { color: var(--green-deep); font-size: 15px; white-space: nowrap; }
-.toggle-row input { accent-color: var(--green); height: 21px; min-height: 21px; width: 21px; }
 .payroll-view { display: grid; gap: 18px; }
 .payroll-toolbar { margin-bottom: 14px; }
 .month-picker { display: grid; gap: 5px; }
 .month-picker-label { color: var(--muted); font-size: 13px; font-weight: 700; }
 .month-picker-control { align-items: center; display: flex; gap: 5px; }
-.month-picker-control select { min-height: 48px; min-width: 0; width: auto; }
+.month-picker-control .material-select { height: 48px; width: auto; }
 .month-picker-control .button { min-height: 48px; white-space: nowrap; }
 .toggle-row { align-items: center; background: #f6f9f7; border-radius: 10px; color: #41504b; display: flex; gap: 10px; min-height: 56px; padding: 8px 12px; }
-.toggle-row span { font-size: 13px; font-weight: 700; }
+.toggle-row > span:not(.MuiCheckbox-root) { font-size: 13px; font-weight: 700; }
 .toggle-row small { color: var(--muted); font-size: 13px; margin-left: auto; }
 .payroll-summary { display: grid; gap: 10px; grid-template-columns: repeat(4, 1fr); margin: 17px 0; }
 .payroll-summary > div { background: #f7faf8; border: 1px solid #edf2ef; border-radius: 12px; display: grid; gap: 6px; padding: 14px; }
@@ -467,31 +489,46 @@ input::placeholder { color: #a7b0ac; }
 .table-empty { color: var(--muted); padding: 26px !important; text-align: center !important; }
 .payroll-notes { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; margin-top: 15px; padding-top: 12px; }
 .payroll-notes p { margin: 4px 0; }
-.weekly-pay-details { margin-top: 6px; min-width: 200px; white-space: normal; }
+.holiday-pay-cell { align-items: baseline; display: flex; gap: 8px; white-space: nowrap; }
+.weekly-pay-details { white-space: nowrap; }
 .weekly-pay-details summary { color: var(--green-deep); cursor: pointer; font-size: 13px; font-weight: 700; }
-.weekly-pay-row { border-top: 1px solid var(--line); display: grid; gap: 3px; margin-top: 6px; padding-top: 6px; }
+.weekly-pay-row { border-top: 1px solid var(--line); display: flex; gap: 10px; margin-top: 6px; padding-top: 6px; }
 .weekly-pay-row > span { color: var(--muted); font-size: 13px; }
 .weekly-pay-row .weekly-status-list { color: var(--amber); }
 .calendar-heading { margin-bottom: 15px; }
-.calendar-status-form, .advance-form { align-items: end; display: grid; gap: 10px; }
-.calendar-status-form { grid-template-columns: 1fr 1fr 1fr auto; margin: 0 0 15px; }
-.advance-form { grid-template-columns: 1fr 1fr 1fr 1.5fr auto; margin-bottom: 23px; }
-.calendar-status-form label, .advance-form label { color: #53615d; display: grid; font-size: 13px; font-weight: 700; gap: 6px; }
-.calendar-status-form input, .calendar-status-form select, .advance-form input, .advance-form select { min-height: 48px; min-width: 0; }
-.calendar-status-form .button, .advance-form .button { min-height: 48px; white-space: nowrap; }
+.calendar-month-controls { align-items: center; display: flex; gap: 2px; }
+.calendar-month-controls .material-select { height: 44px; width: auto; }
+.calendar-month-controls .MuiSelect-select {
+  font-size: 15px;
+  font-weight: 700;
+  padding-left: 4px;
+  padding-right: 30px;
+}
+.calendar-month-controls .MuiOutlinedInput-notchedOutline { border: 0; }
+.calendar-month-controls .MuiSelect-icon { height: 16px; top: calc(50% - 8px); width: 16px; }
+.advance-form { align-items: end; display: grid; gap: 10px; grid-template-columns: 1fr 1fr 1fr 1.5fr auto; margin-bottom: 23px; }
+.advance-form label { color: #53615d; display: grid; font-size: 13px; font-weight: 700; gap: 6px; }
+.advance-form input, .advance-form select { min-height: 48px; min-width: 0; }
+.advance-form .material-input .MuiOutlinedInput-root, .advance-form .material-select { height: 48px; }
+.advance-form .button { min-height: 48px; white-space: nowrap; }
 .calendar-status-absent { background: #fff0ef; color: #923d3c; }
 .calendar-status-late, .calendar-status-early_leave, .calendar-status-late_early { background: #fff6e8; color: #875814; }
-.calendar-status-form + .calendar-grid { margin-top: 12px; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .calendar-weekdays { background: #f6f9f7; border: 1px solid var(--line); border-radius: 10px 10px 0 0; }
 .calendar-weekdays > div { color: var(--muted); font-size: 13px; font-weight: 800; padding: 10px 4px; text-align: center; }
 .calendar-cells { border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
-.calendar-cell { background: white; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); min-height: 105px; overflow: hidden; padding: 7px; }
-.calendar-cell > strong { align-items: center; border-radius: 50%; display: inline-flex; font-size: 13px; height: 25px; justify-content: center; width: 25px; }
-.calendar-today > strong { background: var(--green); color: white; }
+.calendar-cell { background: white; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 105px; overflow: hidden; padding: 7px; }
+.calendar-cell-header { align-items: center; display: flex; justify-content: space-between; }
+.calendar-cell-header > strong { align-items: center; border-radius: 50%; display: inline-flex; flex: 0 0 25px; font-size: 13px; height: 25px; justify-content: center; width: 25px; }
+.calendar-today .calendar-cell-header > strong { background: var(--green); color: white; }
+.calendar-add { align-self: center; background: transparent; border: 0; color: var(--green-deep); cursor: pointer; font-size: 12px; font-weight: 700; margin-top: auto; min-width: 0; padding: 3px 1px; }
+.calendar-add:focus-visible { outline: 2px solid var(--green); }
 .calendar-outside { background: #fafbfa; color: #b6bfbb; }
 .calendar-outside .calendar-cell-events { opacity: 0.46; }
-.calendar-cell-events { display: grid; gap: 3px; margin-top: 3px; }
+.calendar-cell-events { display: grid; gap: 3px; margin-top: 3px; padding-bottom: 8px; }
+.calendar-entry { display: flex; gap: 2px; min-width: 0; }
+.calendar-entry .calendar-event-button { min-width: 0; }
+.calendar-entry .calendar-status-button { flex: 0 0 auto; width: auto; }
 .calendar-event { border-radius: 4px; display: block; font-size: 13px; overflow: hidden; padding: 3px 4px; text-overflow: ellipsis; white-space: nowrap; }
 .event-attendance { background: #e6f5eb; color: #23734c; }
 .event-open { background: #fff0df; color: #a7601b; }
@@ -506,6 +543,7 @@ input::placeholder { color: #a7b0ac; }
 .advance-table th, .advance-table td { border-bottom: 1px solid #edf1ef; padding: 12px 9px; text-align: left; }
 .advance-table th { color: var(--muted); font-size: 13px; }
 .advance-table td { color: #44524d; font-size: 13px; }
+.advance-table th:last-child, .advance-table td:last-child { text-align: right; }
 .wage-panel { max-width: 820px; }
 .wage-form { align-items: end; display: grid; gap: 12px; grid-template-columns: 1fr 1fr auto; }
 .wage-form input { min-height: 56px; }
@@ -515,9 +553,11 @@ input::placeholder { color: #a7b0ac; }
 .wage-history-row strong { color: var(--green-deep); font-size: 15px; }
 .wage-default-tag { background: #f1f4f2; border-radius: 999px; color: #72807a; font-size: 13px; padding: 6px 8px; }
 .attendance-edit-fields { display: grid; gap: 12px; margin-top: 16px; }
-.attendance-edit-fields label { color: #52615c; display: grid; font-size: 13px; font-weight: 700; gap: 8px; }
+.attendance-edit-fields label { color: #52615c; display: grid; font-size: 13px; font-weight: 700; gap: 8px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.attendance-edit-fields .attendance-next-day { align-items: center; display: flex; }
 .attendance-edit-modal { max-height: calc(100vh - 36px); overflow-y: auto; }
 .attendance-edit-modal .form-hint { margin: 10px 0 0; }
+.attendance-modal-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 @media (max-width: 1150px) {
   .admin-layout { grid-template-columns: 190px minmax(0, 1fr); }
@@ -526,19 +566,17 @@ input::placeholder { color: #a7b0ac; }
   .employee-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-section-grid { grid-template-columns: 1fr; }
   .employee-form-panel { max-width: none; }
-  .employee-admin-list { grid-template-columns: 1fr 1fr; column-gap: 18px; }
 }
 @media (max-width: 850px) {
   .pos-intro h1 { font-size: 37px; }
-  .admin-layout { grid-template-columns: 1fr; }
-  .admin-sidebar { border-bottom: 1px solid var(--line); border-right: 0; padding: 13px 15px; }
+  .admin-layout { grid-template-columns: minmax(0, 1fr); }
+  .admin-sidebar { border-bottom: 1px solid var(--line); border-right: 0; min-width: 0; padding: 13px 15px; }
   .admin-sidebar > .eyebrow, .admin-sidebar h1, .sidebar-current-wage { display: none; }
   .admin-nav { display: flex; gap: 7px; overflow-x: auto; }
   .admin-nav-item { flex: 0 0 auto; min-height: 56px; padding: 0 13px; }
   .admin-main { padding-top: 22px; }
   .schedule-days { grid-template-columns: 1fr; }
   .advance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .calendar-status-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calendar-cell { min-height: 85px; }
 }
 @media (max-width: 620px) {
@@ -581,8 +619,11 @@ input::placeholder { color: #a7b0ac; }
   .form-two-columns { grid-template-columns: 1fr; }
   .schedule-toolbar, .payroll-toolbar, .calendar-heading { align-items: flex-start; flex-direction: column; gap: 13px; }
   .month-picker-control { width: 100%; }
-  .month-picker-control select { flex: 1; }
-  .calendar-status-form, .advance-form { grid-template-columns: 1fr; }
+  .month-picker-control .material-select { flex: 1; min-width: 0; }
+  .calendar-month-controls { max-width: 100%; }
+  .calendar-month-controls .material-select { flex: 1; min-width: 0; }
+  .calendar-month-controls .material-select:first-of-type { flex: 1.25; }
+  .advance-form { grid-template-columns: 1fr; }
   .week-controls { align-self: flex-end; }
   .schedule-day-card > header > div { gap: 7px; }
   .schedule-day-card > header span { font-size: 13px; }
@@ -593,7 +634,9 @@ input::placeholder { color: #a7b0ac; }
   .toggle-row { align-items: flex-start; flex-wrap: wrap; }
   .toggle-row small { margin-left: 31px; width: 100%; }
   .calendar-cell { min-height: 72px; padding: 3px; }
-  .calendar-cell > strong { font-size: 13px; height: 21px; width: 21px; }
+  .calendar-cell-header > strong { flex-basis: 21px; font-size: 13px; height: 21px; width: 21px; }
+  .calendar-add { font-size: 10px; }
+  .calendar-entry { flex-direction: column; }
   .calendar-event { font-size: 13px; padding: 2px; }
   .wage-form { grid-template-columns: 1fr; }
   .wage-form .button { width: 100%; }

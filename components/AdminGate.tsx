@@ -4,11 +4,12 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { KeyRound } from "lucide-react";
 import { AdminDashboard } from "@/components/AdminDashboard";
+import { MaterialInput } from "@/components/MaterialFields";
 
 export function AdminGate() {
   const [unlocked, setUnlocked] = useState(false);
   const [ready, setReady] = useState(false);
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,12 +53,12 @@ export function AdminGate() {
       const response = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ password }),
       });
       const result = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(result.error ?? "관리자 PIN을 확인해 주세요.");
+      if (!response.ok) throw new Error(result.error ?? "관리자 비밀번호를 확인해 주세요.");
       setUnlocked(true);
-      setPin("");
+      setPassword("");
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -78,23 +79,21 @@ export function AdminGate() {
         <p className="eyebrow">ADMIN ACCESS</p>
         <h1>관리자 인증</h1>
         <p className="auth-description">
-          관리자 페이지에 들어올 때마다 PIN을 입력해야 합니다.
+          관리자 페이지에 들어올 때마다 비밀번호를 입력해야 합니다.
         </p>
         <form className="auth-form" onSubmit={submit}>
           <label>
-            관리자 PIN
-            <input
+            관리자 비밀번호
+            <MaterialInput
               autoComplete="current-password"
               autoFocus
-              inputMode="numeric"
-              maxLength={12}
-              minLength={6}
-              onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
-              pattern="[0-9]{6,12}"
-              placeholder="숫자 6~12자리"
+              maxLength={128}
+              minLength={8}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="비밀번호 입력"
               required
               type="password"
-              value={pin}
+              value={password}
             />
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}

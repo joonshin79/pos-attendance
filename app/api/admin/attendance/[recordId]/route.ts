@@ -6,6 +6,26 @@ import { getKstDateTime } from "@/lib/time";
 
 export const runtime = "nodejs";
 
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ recordId: string }> },
+) {
+  if (!(await hasAdminSession())) {
+    return NextResponse.json({ error: "관리자 로그인이 필요합니다." }, { status: 401 });
+  }
+  const { recordId } = await context.params;
+  try {
+    const result = db.prepare("DELETE FROM attendance_records WHERE id = ?").run(recordId);
+    if (result.changes !== 1) {
+      return NextResponse.json({ error: "근태 기록을 찾을 수 없습니다." }, { status: 404 });
+    }
+  } catch (error) {
+    console.error("[attendance.delete]", { recordId, error });
+    return NextResponse.json({ error: "출퇴근 기록을 삭제하지 못했습니다." }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true });
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ recordId: string }> },

@@ -11,6 +11,11 @@ mkdirSync(path.dirname(databasePath), { recursive: true });
 
 const legacyDatabase = new DatabaseSync(databasePath);
 legacyDatabase.exec(`
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  INSERT INTO settings (key, value) VALUES ('admin_pin_hash', 'legacy-password-hash');
   CREATE TABLE employees (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -79,6 +84,17 @@ test("legacy employee rows gain hourly defaults and keep their records", () => {
       "2026-01-01",
     );
   });
+});
+
+test("legacy admin PIN hash is migrated to the password setting", () => {
+  const setting = db
+    .prepare("SELECT value FROM settings WHERE key = 'admin_password_hash'")
+    .get();
+  assert.equal(setting.value, "legacy-password-hash");
+  assert.equal(
+    db.prepare("SELECT value FROM settings WHERE key = 'admin_pin_hash'").get(),
+    undefined,
+  );
 });
 
 test("legacy databases initialize attendance status and salary advance tables", () => {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, isAdminConfigured } from "@/lib/db";
-import { hashPin } from "@/lib/security";
+import { hashPassword } from "@/lib/security";
 
 export const runtime = "nodejs";
 
@@ -11,12 +11,12 @@ export async function GET() {
 export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "관리자 PIN을 입력해 주세요." }, { status: 400 });
+    return NextResponse.json({ error: "관리자 비밀번호를 입력해 주세요." }, { status: 400 });
   }
-  const pin = (body as Record<string, unknown>).pin;
-  if (typeof pin !== "string" || !/^\d{6,12}$/.test(pin)) {
+  const password = (body as Record<string, unknown>).password;
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
     return NextResponse.json(
-      { error: "관리자 PIN은 숫자 6~12자리로 설정해 주세요." },
+      { error: "관리자 비밀번호는 8~128자로 설정해 주세요." },
       { status: 400 },
     );
   }
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   }
 
   db.prepare(
-    "INSERT INTO settings (key, value) VALUES ('admin_pin_hash', ?)",
-  ).run(hashPin(pin));
+    "INSERT INTO settings (key, value) VALUES ('admin_password_hash', ?)",
+  ).run(hashPassword(password));
   return NextResponse.json({ ok: true });
 }

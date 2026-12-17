@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
+import { MaterialTheme } from "@/components/MaterialTheme";
 import "@fontsource/nanum-gothic/korean-400.css";
 import "@fontsource/nanum-gothic/korean-700.css";
 import "@fontsource/nanum-gothic/latin-400.css";
@@ -17,7 +19,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        <AppRouterCacheProvider options={{ enableCssLayer: true }}>
+          <MaterialTheme>{children}</MaterialTheme>
+        </AppRouterCacheProvider>
+      </body>
     </html>
   );
 }

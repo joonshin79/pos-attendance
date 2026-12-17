@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hashPin, verifyPin } from "../lib/security.ts";
+import { hashPassword, verifyPassword } from "../lib/security.ts";
 
-test("PIN hashes only verify the matching value", () => {
-  const hash = hashPin("246810");
+test("password hashes verify matching passwords including punctuation", () => {
+  const hash = hashPassword("secure-password!");
   assert.match(hash, /^[a-f\d]{32}:[a-f\d]{128}$/i);
-  assert.equal(verifyPin("246810", hash), true);
-  assert.equal(verifyPin("000000", hash), false);
-  assert.equal(verifyPin("246810", "malformed"), false);
+  assert.equal(verifyPassword("secure-password!", hash), true);
+  assert.equal(verifyPassword("secure-password", hash), false);
+  assert.equal(verifyPassword("malformed", "malformed"), false);
 });

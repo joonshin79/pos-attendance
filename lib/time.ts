@@ -71,6 +71,17 @@ export function isSupportedMonth(month: string) {
   return year >= 1 && year <= 9998 && monthNumber >= 1 && monthNumber <= 12;
 }
 
+export function addMonths(month: string, months: number) {
+  if (!isSupportedMonth(month) || !Number.isInteger(months)) {
+    throw new Error("월 형식이 올바르지 않습니다.");
+  }
+  const [year, monthNumber] = month.split("-").map(Number);
+  const total = year * 12 + monthNumber - 1 + months;
+  const result = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(((total % 12) + 12) % 12 + 1).padStart(2, "0")}`;
+  if (!isSupportedMonth(result)) throw new Error("월 형식이 올바르지 않습니다.");
+  return result;
+}
+
 export function getMonthRange(month: string) {
   if (!isSupportedMonth(month)) {
     throw new Error("월 형식이 올바르지 않습니다.");
@@ -87,6 +98,15 @@ export function getMonthRange(month: string) {
     nextMonth,
     startMs: Date.parse(`${firstDay}T00:00:00${KST_OFFSET}`),
     endMs: Date.parse(`${nextMonth}T00:00:00${KST_OFFSET}`),
+  };
+}
+
+export function getCalendarGridRange(month: string) {
+  const { firstDay, nextMonth } = getMonthRange(month);
+  const lastDay = addDays(nextMonth, -1);
+  return {
+    start: addDays(getWeekStart(addDays(firstDay, 1)), -1),
+    endExclusive: addDays(getWeekStart(addDays(lastDay, 1)), 6),
   };
 }
 

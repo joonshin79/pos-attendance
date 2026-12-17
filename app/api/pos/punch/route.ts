@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { hasAdminSession } from "@/lib/auth";
 import { getKstDateTime } from "@/lib/time";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  if (!(await hasAdminSession())) {
+    return NextResponse.json({ error: "대시보드 로그인이 필요합니다." }, { status: 401 });
+  }
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "출퇴근 요청을 확인해 주세요." }, { status: 400 });

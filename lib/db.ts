@@ -113,6 +113,19 @@ function initializeDatabase(database: DatabaseSync) {
       ON admin_sessions(expires_at);
   `);
 
+  const passwordSetting = database
+    .prepare("SELECT value FROM settings WHERE key = 'admin_password_hash'")
+    .get();
+  if (passwordSetting) {
+    database.prepare("DELETE FROM settings WHERE key = 'admin_pin_hash'").run();
+  } else {
+    database
+      .prepare(
+        "UPDATE settings SET key = 'admin_password_hash' WHERE key = 'admin_pin_hash'",
+      )
+      .run();
+  }
+
   const employeeColumns = database
     .prepare("PRAGMA table_info(employees)")
     .all() as Array<{ name: string }>;
@@ -165,7 +178,7 @@ if (process.env.NODE_ENV !== "production") {
 
 export function isAdminConfigured() {
   const result = db
-    .prepare("SELECT value FROM settings WHERE key = 'admin_pin_hash'")
+    .prepare("SELECT value FROM settings WHERE key = 'admin_password_hash'")
     .get();
   return Boolean(result);
 }

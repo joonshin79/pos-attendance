@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addDays,
+  addMonths,
+  getCalendarGridRange,
   getKstDate,
   getMonthRange,
   getWeekDates,
@@ -33,6 +35,14 @@ test("month input rejects extended years and preserves leading zeroes", () => {
   }
 });
 
+test("month navigation crosses years and respects supported limits", () => {
+  assert.equal(addMonths("2026-12", 1), "2027-01");
+  assert.equal(addMonths("2026-01", -1), "2025-12");
+  assert.equal(addMonths("0099-12", 1), "0100-01");
+  assert.throws(() => addMonths("0001-01", -1), /월 형식/);
+  assert.throws(() => addMonths("9998-12", 1), /월 형식/);
+});
+
 test("weekly dates always start on Monday and cross month boundaries correctly", () => {
   assert.equal(getWeekStart("2026-12-06"), "2026-11-30");
   assert.deepEqual(getWeekDates("2026-11-30"), [
@@ -45,4 +55,20 @@ test("weekly dates always start on Monday and cross month boundaries correctly",
     "2026-12-06",
   ]);
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+});
+
+test("calendar grid starts on Sunday and ends after Saturday across month boundaries", () => {
+  assert.deepEqual(getCalendarGridRange("2026-03"), {
+    start: "2026-03-01",
+    endExclusive: "2026-04-05",
+  });
+  assert.deepEqual(getCalendarGridRange("2026-05"), {
+    start: "2026-04-26",
+    endExclusive: "2026-06-07",
+  });
+  assert.deepEqual(getCalendarGridRange("2026-08"), {
+    start: "2026-07-26",
+    endExclusive: "2026-09-06",
+  });
+  assert.equal(getWeekStart("2026-03-01"), "2026-02-23");
 });

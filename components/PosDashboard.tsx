@@ -1,7 +1,12 @@
 "use client";
 
+import Button from "@mui/material/Button";
+import Dialog from "@mui/material/Dialog";
+import Paper from "@mui/material/Paper";
+
 import { Clock3, LogIn, LogOut, Settings2, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   formatKstClock,
@@ -36,6 +41,7 @@ function PosClock() {
 }
 
 export function PosDashboard() {
+  const router = useRouter();
   const [employees, setEmployees] = useState<PosEmployee[]>([]);
   const [selected, setSelected] = useState<{
     employee: PosEmployee;
@@ -45,9 +51,11 @@ export function PosDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/pos/employees", { cache: "no-store" });
+    if (response.status === 401) setSessionExpired(true);
     const result = (await response.json()) as {
       employees?: PosEmployee[];
       error?: string;
@@ -94,6 +102,7 @@ export function PosDashboard() {
           action: selected.action,
         }),
       });
+      if (response.status === 401) setSessionExpired(true);
       const result = (await response.json()) as {
         error?: string;
         clockAt?: string;
@@ -162,22 +171,32 @@ export function PosDashboard() {
         </div>
 
         {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {sessionExpired && (
+          <Button className="button button-primary" onClick={() => {
+            router.replace("/");
+            router.refresh();
+          }} type="button">
+            다시 로그인
+          </Button>
+        )}
         {message && <div className="notice notice-success" role="status">{message}</div>}
 
         {loading ? (
           <div className="empty-panel">직원 목록을 불러오는 중입니다…</div>
-        ) : employees.length === 0 ? (
+        ) : employees.length === 0 && !error ? (
           <div className="empty-panel">
             <strong>등록된 직원이 없습니다.</strong>
             <span>관리자 화면에서 직원을 먼저 등록해 주세요.</span>
             <Link className="button button-primary" href="/admin">직원 등록하기</Link>
           </div>
-        ) : (
+        ) : employees.length > 0 ? (
           <div className="employee-grid">
             {employees.map((employee) => {
               const isWorking = Boolean(employee.attendance_id);
               return (
-                <article
+                <Paper
+                  component="article"
+                  elevation={0}
                   className={`employee-card ${isWorking ? "employee-card-working" : ""}`}
                   key={employee.id}
                 >
@@ -196,7 +215,7 @@ export function PosDashboard() {
                     {isWorking && <span className="working-pill">근무 중</span>}
                   </div>
                   <div className="punch-actions">
-                    <button
+                    <Button
                       className="punch-button punch-in"
                       disabled={isWorking}
                       onClick={() => {
@@ -207,8 +226,8 @@ export function PosDashboard() {
                     >
                       <LogIn size={23} strokeWidth={2.5} />
                       출근
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       className={`punch-button punch-out ${isWorking ? "punch-out-ready" : ""}`}
                       disabled={!isWorking}
                       onClick={() => {
@@ -219,21 +238,25 @@ export function PosDashboard() {
                     >
                       <LogOut size={23} strokeWidth={2.5} />
                       퇴근
-                    </button>
+                    </Button>
                   </div>
-                </article>
+                </Paper>
               );
             })}
           </div>
-        )}
+        ) : null}
       </section>
 
       {selected && (
-        <div className="modal-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !busy) setSelected(null);
-        }}>
+        <Dialog
+          aria-labelledby="punch-title"
+          onClose={() => {
+            if (!busy) setSelected(null);
+          }}
+          open
+        >
           <form className="punch-modal" onSubmit={submitPunch}>
-            <button
+            <Button
               aria-label="닫기"
               className="modal-close"
               disabled={busy}
@@ -241,35 +264,25 @@ export function PosDashboard() {
               type="button"
             >
               <X size={21} />
-            </button>
+            </Button>
             <div className={`modal-icon ${selected.action === "clock_in" ? "modal-icon-in" : "modal-icon-out"}`}>
               {selected.action === "clock_in" ? <LogIn size={25} /> : <LogOut size={25} />}
             </div>
             <p className="eyebrow">PUNCH CONFIRMATION</p>
-            <h2>{selected.employee.name}님 {selected.action === "clock_in" ? "출근" : "퇴근"}</h2>
+            <h2 id="punch-title">{selected.employee.name}님 {selected.action === "clock_in" ? "출근" : "퇴근"}</h2>
             <p>이 출퇴근 기록을 저장할까요?</p>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="modal-actions">
-              <button
-                className="button button-secondary modal-button"
-                disabled={busy}
-                onClick={() => {
-                  setSelected(null);
-                }}
-                type="button"
-              >
-                취소
-              </button>
-              <button
+              <Button
                 className={`button modal-button ${selected.action === "clock_in" ? "button-primary" : "button-danger"}`}
                 disabled={busy}
                 type="submit"
               >
                 {busy ? "저장 중…" : "저장"}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
     </main>
   );

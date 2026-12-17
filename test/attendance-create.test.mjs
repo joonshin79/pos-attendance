@@ -59,6 +59,27 @@ test("calendar registration stores a shift and its daily status together", () =>
   }
 });
 
+test("registering a shift preserves an existing non-absence status", () => {
+  const db = createTestDatabase();
+  try {
+    db.prepare(
+      `INSERT INTO attendance_day_statuses
+       (id, employee_id, work_date, status, created_at, updated_at)
+       VALUES ('status', 'staff', '2026-12-08', 'late', '2026-12-08', '2026-12-08')`,
+    ).run();
+    createCalendarAttendance(db, base);
+    createCalendarAttendance(db, {
+      ...base,
+      clockIn: "2026-12-08T18:00",
+      clockOut: "2026-12-08T20:00",
+    });
+    assert.equal(db.prepare("SELECT status FROM attendance_day_statuses").get().status, "late");
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM attendance_records").get().count, 2);
+  } finally {
+    db.close();
+  }
+});
+
 test("local attendance works with legacy calendar columns without changing existing records", () => {
   const db = createTestDatabase(true);
   try {

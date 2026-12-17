@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
-import { AdminGate } from "@/components/AdminGate";
+import { AdminDashboard } from "@/components/AdminDashboard";
+import { hasAdminSession } from "@/lib/auth";
 import { isAdminConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function AdminPage() {
+export default async function AdminPage() {
   if (!isAdminConfigured()) redirect("/setup");
-  return <AdminGate />;
+  if (!(await hasAdminSession())) redirect("/");
+  return <AdminDashboard />;
 }

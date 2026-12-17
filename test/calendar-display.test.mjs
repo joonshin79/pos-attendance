@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeAttendanceStatuses } from "../lib/calendar-display.ts";
+import { getCalendarAttendanceTimes, mergeAttendanceStatuses } from "../lib/calendar-display.ts";
+
+test("calendar time inputs use the selected date and preserve optional overnight checkout", () => {
+  assert.deepEqual(getCalendarAttendanceTimes("2026-12-31", "09:00", "18:00", false), {
+    clockIn: "2026-12-31T09:00",
+    clockOut: "2026-12-31T18:00",
+  });
+  assert.deepEqual(getCalendarAttendanceTimes("2026-12-31", "22:00", "02:00", true), {
+    clockIn: "2026-12-31T22:00",
+    clockOut: "2027-01-01T02:00",
+  });
+  assert.deepEqual(getCalendarAttendanceTimes("2026-12-31", "09:00", "", true), {
+    clockIn: "2026-12-31T09:00",
+    clockOut: null,
+  });
+  assert.deepEqual(getCalendarAttendanceTimes("2026-12-31", "", "", false), {
+    clockIn: "",
+    clockOut: null,
+  });
+});
 
 test("late and early-leave statuses appear once beside the matching employee's shift", () => {
   const first = { id: "shift-1", employee_id: "one" };
